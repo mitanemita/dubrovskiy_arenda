@@ -309,7 +309,9 @@ async def test_k3_plan_and_details_survive_database_render(session, landlord):
     assert 'id="p-К3"' in text and 'body:has(#i-К3:target) #p-К3{display:block}' in text
     assert len(re.findall(r'<li><span>Помещение \d+', card)) == 5
     assert '57 м²' in card and '36 м²' in card and '16,3 м²' in card
-    assert 'Среднее' in card and 'Средний' in card and 'Свет' in card
+    assert '<span>Состояние</span><span>Плохое</span>' in card
+    assert '<span>Внешний вид</span><span>Плохой</span>' in card
+    assert 'Свет' in card
     assert 'Распашные' in card and 'Производство или склад' in card
     assert '<span>Площадь</span><span>158,9 м²</span>' in card
 
