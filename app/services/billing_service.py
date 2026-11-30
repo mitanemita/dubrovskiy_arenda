@@ -182,6 +182,9 @@ async def upsert_penalty_charge(
     Вызывается ежедневно при просрочке. Пеня пересчитывается на текущую дату
     по ставке из настроек (penalty_rate, %/день).
     """
+    landlord_id = await _landlord_id_for_lease(session, lease)
+    if await settings_service.get_setting(session, landlord_id, "penalty_enabled") != "1":
+        return None
     period = period_start(period)
     base = await outstanding_principal(session, lease.id, period)
     if base <= 0:
@@ -192,7 +195,6 @@ async def upsert_penalty_charge(
     if days <= 0:
         return None
 
-    landlord_id = await _landlord_id_for_lease(session, lease)
     rate = await settings_service.get_decimal(session, landlord_id, "penalty_rate")
     amount = billing.penalty_amount(base, rate, days)
 

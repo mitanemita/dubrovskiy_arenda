@@ -123,3 +123,27 @@ async def pay_charge(
         "remaining": remaining if remaining > 0 else Decimal("0"),
         "fully_paid": remaining <= 0,
     }
+
+
+async def pay_period(
+    session: AsyncSession, lease_id: int, period: date, *, confirmed_by_id: int | None, today: date
+) -> Decimal:
+    """Закрывает только неоплаченные начисления выбранного месяца одним платежом."""
+    charges = (await session.execute(
+        select(Charge).where(Charge.lease_id == lease_id, Charge.period == period,
+                             Charge.amount > Charge.paid_amount).with_for_update()
+    )).scalars().all()
+    total = sum((c.amount - c.paid_amount for c in charges), Decimal("0"))
+    if total <= 0:
+        return Decimal("0")
+    payment = Payment(lease_id=lease_id, amount=total, period=period, payment_date=today,
+                      source=DataSource.manual, status=PaymentStatus.confirmed,
+                      confirmed_by_id=confirmed_by_id, confirmed_at=datetime.now())
+    session.add(payment)
+    await session.flush()
+    for charge in charges:
+        amount = charge.amount - charge.paid_amount
+        session.add(PaymentAllocation(payment_id=payment.id, charge_id=charge.id, amount=amount))
+        charge.paid_amount = charge.amount
+        charge.status = charge_status(charge.amount, charge.paid_amount, charge.due_date, today, already_sent=True)
+    return total
