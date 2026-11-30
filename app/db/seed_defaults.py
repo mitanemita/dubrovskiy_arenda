@@ -8,6 +8,7 @@ from __future__ import annotations
 DEFAULT_SETTINGS: dict[str, tuple[str, str]] = {
     "electricity_tariff": ("14.00", "Тариф за электроэнергию, ₽/кВт·ч"),
     "electricity_coeff": ("0.93", "Коэффициент к стоимости электричества (напр. 0.93; 1.0 = без изменения)"),
+    "penalty_enabled": ("0", "Начисление пени включено (0/1)"),
     "penalty_rate": ("0.5", "Ставка пени, %/день"),
     "server_cost": ("0.00", "Серверная — фикс. расход в месяц, ₽"),
     "salary_cost": ("0.00", "Зарплаты — фикс. расход в месяц, ₽"),

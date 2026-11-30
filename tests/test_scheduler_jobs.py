@@ -68,6 +68,7 @@ async def test_generate_period_charges_missing_readings(session, env):
 
 
 async def test_overdue_creates_penalty(session, env):
+    await settings_service.set_setting(session, env["landlord"].id, "penalty_enabled", "1")
     session.add(MeterReading(meter_id=env["meter"].id, period=date(2026, 4, 1),
                              prev_value=Decimal("15230"), curr_value=Decimal("15350"), consumption=Decimal("120")))
     await session.flush()
@@ -92,6 +93,7 @@ async def test_overdue_creates_penalty(session, env):
 
 
 async def test_penalty_recalculated_daily(session, env):
+    await settings_service.set_setting(session, env["landlord"].id, "penalty_enabled", "1")
     await jobs.generate_period_charges(session, date(2026, 4, 1))
     await session.flush()
 

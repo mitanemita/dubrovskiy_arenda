@@ -98,6 +98,7 @@ async def test_partial_payment_then_full(session, lease):
 
 
 async def test_penalty_on_full_amount(session, lease):
+    await settings_service.set_setting(session, (await billing_service._landlord_id_for_lease(session, lease)), "penalty_enabled", "1")
     period = date(2026, 4, 1)
     await billing_service.create_rent_charge(session, lease, period)
     await billing_service.create_electricity_charge(session, lease, period)
@@ -132,6 +133,7 @@ async def test_penalty_uses_rate_from_settings(session, lease):
     await session.flush()
     landlord_id = (await session.get(Tenant, lease.tenant_id)).landlord_id
     await settings_service.set_setting(session, landlord_id, "penalty_rate", "0.1")
+    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "1")
     await session.flush()
 
     penalty = await billing_service.upsert_penalty_charge(session, lease, period, today=date(2026, 4, 15))
@@ -201,3 +203,85 @@ async def test_first_reading_is_baseline(session, lease):
     assert second.consumption == Decimal("100.00")
     [charge] = await billing_service.sync_electricity_charges(session, premises.id, date(2026, 8, 1), date(2026, 8, 2))
     assert charge.amount == Decimal("1400.00")
+
+
+async def test_penalty_disabled_by_default_and_reenabled(session, lease):
+    period = date(2026, 4, 1)
+    await billing_service.create_rent_charge(session, lease, period)
+    await session.flush()
+    assert await billing_service.upsert_penalty_charge(session, lease, period, date(2026, 4, 12)) is None
+    landlord_id = await billing_service._landlord_id_for_lease(session, lease)
+    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "1")
+    await session.flush()
+    penalty = await billing_service.upsert_penalty_charge(session, lease, period, date(2026, 4, 12))
+    assert penalty.amount == Decimal("1750.00")
+    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "0")
+    await session.flush()
+    assert await billing_service.upsert_penalty_charge(session, lease, period, date(2026, 4, 15)) is None
+    assert penalty.amount == Decimal("1750.00")
+
+
+async def test_pay_selected_period_without_paying_older_debt(session, lease):
+    april = await billing_service.create_rent_charge(session, lease, date(2026, 4, 1))
+    may = await billing_service.create_rent_charge(session, lease, date(2026, 5, 1))
+    await session.flush()
+    paid = await payment_service.pay_period(session, lease.id, date(2026, 5, 1), confirmed_by_id=None, today=date(2026, 6, 1))
+    await session.flush()
+    assert paid == Decimal("50000.00")
+    assert april.paid_amount == 0
+    assert may.paid_amount == Decimal("50000.00")
+    assert await payment_service.pay_period(session, lease.id, date(2026, 5, 1), confirmed_by_id=None, today=date(2026, 6, 1)) == 0
+
+
+async def test_reset_one_month_preserves_other_months_and_shared_payment(session, lease):
+    from sqlalchemy import select
+    from app.db.models import Payment, PaymentAllocation
+    from app.services import reset_service
+
+    april = await billing_service.create_rent_charge(session, lease, date(2026, 4, 1))
+    may = await billing_service.create_rent_charge(session, lease, date(2026, 5, 1))
+    landlord_id = await billing_service._landlord_id_for_lease(session, lease)
+    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "1")
+    await session.flush()
+    penalty = await billing_service.upsert_penalty_charge(session, lease, date(2026, 4, 1), date(2026, 4, 12))
+    await session.flush()
+    payment = await payment_service.register_payment(session, lease.id, Decimal("80000"))
+    await session.flush()
+    await payment_service.confirm_payment(session, payment, None, date(2026, 5, 10))
+    await session.flush()
+    assert may.paid_amount > 0
+    may_paid = may.paid_amount
+    await reset_service.reset_finances(session, landlord_id, date(2026, 4, 20), date(2026, 5, 10))
+    assert april.paid_amount == 0
+    assert may.paid_amount == may_paid
+    assert payment.amount == may_paid
+    assert await session.get(type(penalty), penalty.id) is None
+    allocations = (await session.execute(select(PaymentAllocation))).scalars().all()
+    assert len(allocations) == 1 and allocations[0].charge_id == may.id
+    assert (await session.execute(select(Payment))).scalars().all() == [payment]
+    await reset_service.reset_finances(session, landlord_id, None, date(2026, 5, 10))
+    assert may.paid_amount == 0
+    assert not (await session.execute(select(Payment))).scalars().all()
+
+
+async def test_reset_is_scoped_to_landlord(session, lease):
+    from app.db.enums import OrgType, TaxMode
+    from app.db.models import Landlord, Lease, Premises, Tenant
+    from app.services import reset_service
+
+    landlord_id = await billing_service._landlord_id_for_lease(session, lease)
+    other = Landlord(name="Другой", type=OrgType.ip, inn="720000000000", tax_mode=TaxMode.ausn)
+    session.add(other)
+    await session.flush()
+    premises = Premises(landlord_id=other.id, label="Другое помещение")
+    tenant = Tenant(landlord_id=other.id, name="Другой арендатор", type=OrgType.ooo, inn="7200000001")
+    session.add_all([premises, tenant])
+    await session.flush()
+    other_lease = Lease(tenant_id=tenant.id, premises_id=premises.id, contract_no="2", contract_date=date(2026, 1, 1), rent_amount=Decimal("3000"), payment_day=5)
+    session.add(other_lease)
+    await session.flush()
+    other_charge = await billing_service.create_rent_charge(session, other_lease, date(2026, 4, 1))
+    await session.flush()
+    await payment_service.pay_period(session, other_lease.id, date(2026, 4, 1), confirmed_by_id=None, today=date(2026, 4, 5))
+    await reset_service.reset_finances(session, landlord_id, None, date(2026, 4, 10))
+    assert other_charge.paid_amount == Decimal("3000")

@@ -145,3 +145,49 @@ async def test_charge_pages_filter_paid_and_preserve_selection(picker_env, monke
     await ha.payment_charge_start(_cb("payc:21"), state)
     assert (await state.get_data())["charge_id"] == 21
     assert await state.get_state() == ha.PayFSM.amount.state
+
+
+async def test_quick_payment_previous_month_and_replay(picker_env):
+    from sqlalchemy import select
+    from app.db.models import Payment
+
+    factory, screens = picker_env
+    await _populate(factory, 1)
+    state = _state()
+    current = ha.billing_service.period_start(date.today())
+    previous = ha._shift_month(current, -1)
+    code = ha._period_code(previous)
+    await ha.payment_manual_pick(_cb("pm:1"), state)
+    assert any(b.callback_data == f"paymonth:1:{code}" for b in _buttons(screens[-1]))
+    await ha.payment_month_preview(_cb(f"paymonth:1:{code}"), state)
+    assert "1000" in screens[-1][0]
+    await ha.payment_month_confirm(_cb(f"paymonthok:1:{code}"), state)
+    assert "отмечена" in screens[-1][0]
+    replay = _cb(f"paymonthok:1:{code}")
+    await ha.payment_month_confirm(replay, state)
+    replay.answer.assert_awaited_once()
+    async with factory() as session:
+        payments = (await session.execute(select(Payment))).scalars().all()
+        assert len(payments) == 1 and payments[0].period == previous
+
+
+async def test_reset_requires_admin_and_confirmation(picker_env, monkeypatch):
+    factory, screens = picker_env
+    await _populate(factory, 1)
+    state = _state()
+    monkeypatch.setattr(ha, "_is_admin", AsyncMock(return_value=False))
+    denied = _cb("reset:menu")
+    await ha.reset_menu(denied, state)
+    denied.answer.assert_awaited_once()
+    monkeypatch.setattr(ha, "_is_admin", AsyncMock(return_value=True))
+    await ha.reset_menu(_cb("reset:menu"), state)
+    assert any(b.callback_data == "reset:prepare:all" for b in _buttons(screens[-1]))
+    rejected = _cb("reset:confirm:all")
+    await ha.reset_confirm(rejected, state)
+    rejected.answer.assert_awaited_once()
+    await ha.reset_prepare(_cb("reset:prepare:all"), state)
+    await ha.reset_confirm(_cb("reset:confirm:all"), state)
+    assert "сброшены" in screens[-1][0]
+    replay = _cb("reset:confirm:all")
+    await ha.reset_confirm(replay, state)
+    replay.answer.assert_awaited_once()

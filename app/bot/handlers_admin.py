@@ -12,7 +12,7 @@ UI-обёртки над сервисами (settings/expense/reading/adjustment
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from html import escape
 from zoneinfo import ZoneInfo
@@ -38,7 +38,7 @@ from app.services import karta_link
 from app.utils.logger import logger
 from app.bot.keyboards import cancel_kb, finance_back_kb, finance_menu_kb, main_menu_kb
 from app.db.base import async_session_factory
-from app.db.enums import ChargeType, DataSource, ExpenseCategory, LeaseStatus
+from app.db.enums import ChargeType, DataSource, ExpenseCategory, LeaseStatus, UserRole
 from app.db.models import Charge, Lease, Meter, MeterReading, Premises, Tenant, User
 from app.services import (
     adjustment_service,
@@ -49,6 +49,7 @@ from app.services import (
     payment_service,
     reading_service,
     report_service,
+    reset_service,
     settings_service,
     task_service,
 )
@@ -226,6 +227,13 @@ async def _landlord_id(session, tg_id: int) -> int | None:
     return await landlord_service.get_default_landlord_id(session)
 
 
+async def _is_admin(session, tg_id: int) -> bool:
+    if tg_id in get_settings().admin_ids:
+        return True
+    user = (await session.execute(select(User).where(User.tg_id == tg_id, User.is_active.is_(True)))).scalar_one_or_none()
+    return user is not None and user.role in (UserRole.owner, UserRole.admin)
+
+
 def _notif_banner(count: int) -> str:
     """Жирная плашка со счётчиком уведомлений по задачам (пусто, если их нет).
 
@@ -294,10 +302,17 @@ async def finance_menu(callback: CallbackQuery, state: FSMContext) -> None:
 @router.callback_query(F.data == "menu:settings")
 async def settings_menu(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    rows = [
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, callback.from_user.id)
+        enabled = bool(lid and await settings_service.get_setting(session, lid, "penalty_enabled") == "1")
+        can_reset = await _is_admin(session, callback.from_user.id)
+    rows = [[InlineKeyboardButton(text=f"Пеня: {'включена ✅' if enabled else 'выключена ⏸'}", callback_data="penalty:toggle")]]
+    rows += [
         [InlineKeyboardButton(text=title, callback_data=f"set:{key}")]
         for key, title in _EDITABLE_SETTINGS.items()
     ]
+    if can_reset:
+        rows.append([InlineKeyboardButton(text="🧹 Сброс тестовых данных", callback_data="reset:menu")])
     rows.append([InlineKeyboardButton(text="◀️ В меню", callback_data="nav:home")])
     banner = _notif_banner(await _tasks_notif_count(callback.from_user.id))
     await edit_or_send(callback.message, banner + "Выберите параметр для изменения:", reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
@@ -332,6 +347,104 @@ async def settings_save(message: Message, state: FSMContext) -> None:
         await session.commit()
     await state.clear()
     await wiz_reply(message, "✅ Значение сохранено.", reply_markup=main_menu_kb())
+
+
+@router.callback_query(F.data == "penalty:toggle")
+async def penalty_toggle(callback: CallbackQuery, state: FSMContext) -> None:
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, callback.from_user.id)
+        if not lid:
+            await callback.answer("Арендодатель не найден", show_alert=True)
+            return
+        enabled = await settings_service.get_setting(session, lid, "penalty_enabled") == "1"
+        await settings_service.set_setting(session, lid, "penalty_enabled", "0" if enabled else "1")
+        await session.commit()
+    await edit_or_send(callback.message,
+        "Пеня выключена. Уже начисленная пеня сохранена." if enabled else
+        "Пеня включена. При следующем ежедневном расчёте она будет начислена за весь срок просрочки, в том числе за прошлые месяцы.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="◀️ Настройки", callback_data="menu:settings")]]))
+    await callback.answer()
+
+
+def _shift_month(period: date, months: int) -> date:
+    index = period.year * 12 + period.month - 1 + months
+    return date(index // 12, index % 12 + 1, 1)
+
+
+@router.callback_query(F.data == "reset:menu")
+async def reset_menu(callback: CallbackQuery, state: FSMContext) -> None:
+    async with async_session_factory() as session:
+        if not await _is_admin(session, callback.from_user.id):
+            await callback.answer("Доступно только администратору", show_alert=True)
+            return
+    await state.clear()
+    code = _period_code(date.today())
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="📅 За месяц", callback_data=f"reset:month:{code}")],
+        [InlineKeyboardButton(text="🗑 За всё время", callback_data="reset:prepare:all")],
+        [InlineKeyboardButton(text="◀️ Настройки", callback_data="menu:settings")],
+    ])
+    await edit_or_send(callback.message, "Сброс тестовых данных: удаляются отметки оплат и начисленная пеня. Начисления аренды и электричества сохраняются. При сбросе месяца нераспределённые суммы без указанного периода сохраняются; сброс за всё время удаляет их.", reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("reset:month:"))
+async def reset_month(callback: CallbackQuery, state: FSMContext) -> None:
+    try:
+        period = _period_from_code(callback.data.split(":")[2])
+        prev, next_ = _shift_month(period, -1), _shift_month(period, 1)
+    except (ValueError, IndexError):
+        await callback.answer("Некорректный месяц", show_alert=True)
+        return
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="◀️", callback_data=f"reset:month:{_period_code(prev)}"),
+         InlineKeyboardButton(text=_period_ru(period), callback_data=f"reset:prepare:{_period_code(period)}"),
+         InlineKeyboardButton(text="▶️", callback_data=f"reset:month:{_period_code(next_)}")],
+        [InlineKeyboardButton(text="Выбрать этот месяц", callback_data=f"reset:prepare:{_period_code(period)}")],
+        [InlineKeyboardButton(text="◀️ Назад", callback_data="reset:menu")],
+    ])
+    await edit_or_send(callback.message, f"Выберите месяц для сброса: {_period_ru(period)}", reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("reset:prepare:"))
+async def reset_prepare(callback: CallbackQuery, state: FSMContext) -> None:
+    scope = callback.data.split(":")[2]
+    try:
+        label = "за всё время" if scope == "all" else f"за {_period_ru(_period_from_code(scope))}"
+    except ValueError:
+        await callback.answer("Некорректный месяц", show_alert=True)
+        return
+    await state.update_data(reset_scope=scope)
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Да, сбросить", callback_data=f"reset:confirm:{scope}")],
+        [InlineKeyboardButton(text="Отмена", callback_data="reset:menu")],
+    ])
+    await edit_or_send(callback.message, f"Удалить отметки оплат и начисленную пеню {label}? Это действие нельзя отменить. Основные начисления сохранятся и снова станут неоплаченными.", reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("reset:confirm:"))
+async def reset_confirm(callback: CallbackQuery, state: FSMContext) -> None:
+    scope = callback.data.split(":")[2]
+    if (await state.get_data()).get("reset_scope") != scope:
+        await callback.answer("Подтвердите сброс заново", show_alert=True)
+        return
+    await state.update_data(reset_scope=None)
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, callback.from_user.id)
+        if not await _is_admin(session, callback.from_user.id):
+            await callback.answer("Доступно только администратору", show_alert=True)
+            return
+        if not lid:
+            await callback.answer("Арендодатель не найден", show_alert=True)
+            return
+        period = None if scope == "all" else _period_from_code(scope)
+        await reset_service.reset_finances(session, lid, period, date.today())
+        await session.commit()
+    await state.clear()
+    await edit_or_send(callback.message, "✅ Отметки оплат и начисленная пеня сброшены. Если пеня включена, она может быть начислена снова при ежедневном расчёте.", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="◀️ Настройки", callback_data="menu:settings")]]))
+    await callback.answer()
 
 
 # --- Расходы ---------------------------------------------------------------
@@ -1401,6 +1514,10 @@ async def _show_charge_picker(callback: CallbackQuery, lease_id: int, offset: in
     nav = _picker_navigation(offset, total, f"pcpg:{lease_id}")
     if nav:
         rows.append(nav)
+    current = billing_service.period_start(date.today())
+    previous = _shift_month(current, -1)
+    rows.append([InlineKeyboardButton(text=f"✅ Оплатить {current:%m.%Y}", callback_data=f"paymonth:{lease_id}:{_period_code(current)}")])
+    rows.append([InlineKeyboardButton(text=f"✅ Оплатить {previous:%m.%Y}", callback_data=f"paymonth:{lease_id}:{_period_code(previous)}")])
     rows.append([InlineKeyboardButton(text="💰 Произвольная сумма", callback_data=f"paylump:{lease_id}")])
     rows.append([InlineKeyboardButton(text="◀️ К договорам", callback_data="menu:pay")])
     if total:
@@ -1413,6 +1530,78 @@ async def _show_charge_picker(callback: CallbackQuery, lease_id: int, offset: in
     else:
         hint = "Открытых начислений нет. Можно отметить произвольную сумму:"
     await edit_or_send(callback.message, hint, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await callback.answer()
+
+
+async def _owned_lease(session, lease_id: int, landlord_id: int | None) -> Lease | None:
+    return (await session.execute(select(Lease).join(Tenant, Tenant.id == Lease.tenant_id).where(
+        Lease.id == lease_id, Tenant.landlord_id == landlord_id, Lease.status == LeaseStatus.active
+    ))).scalar_one_or_none()
+
+
+@router.callback_query(F.data.startswith("paymonth:"))
+async def payment_month_preview(callback: CallbackQuery, state: FSMContext) -> None:
+    try:
+        _, lease_text, code = callback.data.split(":")
+        lease_id, period = int(lease_text), _period_from_code(code)
+        current = billing_service.period_start(date.today())
+        if period not in (current, _shift_month(current, -1)):
+            raise ValueError
+    except ValueError:
+        await callback.answer("Некорректный месяц", show_alert=True)
+        return
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, callback.from_user.id)
+        lease = await _owned_lease(session, lease_id, lid)
+        if not lease:
+            await callback.answer("Договор не найден", show_alert=True)
+            return
+        if period < billing_service.period_start(lease.contract_date):
+            await callback.answer("Договор ещё не действовал в этом месяце", show_alert=True)
+            return
+        await billing_service.create_rent_charge(session, lease, period)
+        await billing_service.create_electricity_charge(session, lease, period)
+        await session.flush()
+        charges = (await session.execute(select(Charge).where(Charge.lease_id == lease_id, Charge.period == period, Charge.amount > Charge.paid_amount))).scalars().all()
+        total = sum((c.amount - c.paid_amount for c in charges), Decimal("0"))
+        details = "\n".join(f"• {_CHARGE_TYPE_LABEL.get(c.type, c.type.value)}: {c.amount - c.paid_amount} ₽" for c in charges)
+        await session.commit()
+    if total <= 0:
+        await callback.answer("За этот месяц всё оплачено", show_alert=True)
+        return
+    await state.update_data(pay_month_confirm=f"{lease_id}:{code}", pay_month_amount=str(total))
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"✅ Подтвердить {total} ₽", callback_data=f"paymonthok:{lease_id}:{code}")],
+        [InlineKeyboardButton(text="◀️ Назад", callback_data=f"pm:{lease_id}")],
+    ])
+    await edit_or_send(callback.message, f"Отметить оплату за {_period_ru(period)}?\n{details}\nВсего: {total} ₽", reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("paymonthok:"))
+async def payment_month_confirm(callback: CallbackQuery, state: FSMContext) -> None:
+    _, lease_text, code = callback.data.split(":")
+    data = await state.get_data()
+    if data.get("pay_month_confirm") != f"{lease_text}:{code}":
+        await callback.answer("Выберите месяц заново", show_alert=True)
+        return
+    lease_id, period = int(lease_text), _period_from_code(code)
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, callback.from_user.id)
+        if not await _owned_lease(session, lease_id, lid):
+            await callback.answer("Договор не найден", show_alert=True)
+            return
+        charges = (await session.execute(select(Charge).where(Charge.lease_id == lease_id, Charge.period == period, Charge.amount > Charge.paid_amount).with_for_update())).scalars().all()
+        total = sum((c.amount - c.paid_amount for c in charges), Decimal("0"))
+        if total != Decimal(data["pay_month_amount"]):
+            await state.update_data(pay_month_confirm=None)
+            await callback.answer("Сумма изменилась. Выберите месяц заново.", show_alert=True)
+            return
+        user = (await session.execute(select(User).where(User.tg_id == callback.from_user.id))).scalar_one_or_none()
+        paid = await payment_service.pay_period(session, lease_id, period, confirmed_by_id=user.id if user else None, today=date.today())
+        await session.commit()
+    await state.clear()
+    await edit_or_send(callback.message, f"✅ Оплата за {_period_ru(period)} отмечена: {paid} ₽.", reply_markup=main_menu_kb())
     await callback.answer()
 
 
