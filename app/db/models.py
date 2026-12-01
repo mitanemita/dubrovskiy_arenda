@@ -277,6 +277,19 @@ class Payment(TimestampMixin, Base):
     )
 
 
+class StandaloneReceipt(TimestampMixin, Base):
+    """Поступление арендодателю без привязки к арендатору."""
+
+    __tablename__ = "standalone_receipts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
+    period: Mapped[date] = mapped_column(Date, nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    payment_date: Mapped[date] = mapped_column(Date, nullable=False)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
 class PaymentAllocation(Base):
     """Разнос суммы платежа по конкретным начислениям (many-to-many с суммой)."""
 

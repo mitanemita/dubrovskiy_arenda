@@ -126,13 +126,15 @@ async def pay_charge(
 
 
 async def pay_period(
-    session: AsyncSession, lease_id: int, period: date, *, confirmed_by_id: int | None, today: date
+    session: AsyncSession, lease_id: int, period: date, *, confirmed_by_id: int | None, today: date,
+    charge_type: ChargeType | None = None,
 ) -> Decimal:
     """Закрывает только неоплаченные начисления выбранного месяца одним платежом."""
-    charges = (await session.execute(
-        select(Charge).where(Charge.lease_id == lease_id, Charge.period == period,
-                             Charge.amount > Charge.paid_amount).with_for_update()
-    )).scalars().all()
+    query = select(Charge).where(Charge.lease_id == lease_id, Charge.period == period,
+                                 Charge.amount > Charge.paid_amount).with_for_update()
+    if charge_type is not None:
+        query = query.where(Charge.type == charge_type)
+    charges = (await session.execute(query)).scalars().all()
     total = sum((c.amount - c.paid_amount for c in charges), Decimal("0"))
     if total <= 0:
         return Decimal("0")
@@ -147,3 +149,45 @@ async def pay_period(
         charge.paid_amount = charge.amount
         charge.status = charge_status(charge.amount, charge.paid_amount, charge.due_date, today, already_sent=True)
     return total
+
+
+async def pay_electricity(
+    session: AsyncSession, lease, period: date, amount: Decimal, *, confirmed_by_id: int | None, today: date
+) -> dict:
+    """Отмечает фактический платёж за электричество и сохраняет возможную переплату."""
+    from app.db.enums import ChargeStatus
+    from app.domain.billing import payment_due_date
+
+    # Один договор сериализует создание отсутствующего начисления и оплаты.
+    from app.db.models import Lease
+    await session.execute(select(Lease.id).where(Lease.id == lease.id).with_for_update())
+    charges = (await session.execute(select(Charge).where(
+        Charge.lease_id == lease.id, Charge.period == period, Charge.type == ChargeType.electricity
+    ).order_by(Charge.id).with_for_update())).scalars().all()
+    if not charges:
+        charge = Charge(lease_id=lease.id, type=ChargeType.electricity, period=period,
+                        amount=amount, paid_amount=Decimal("0"),
+                        due_date=payment_due_date(period, lease.payment_day), status=ChargeStatus.issued,
+                        description=f"Электроэнергия за {period:%m.%Y} (вручную)")
+        session.add(charge)
+        await session.flush()
+        charges = [charge]
+    debt = sum((max(c.amount - c.paid_amount, Decimal("0")) for c in charges), Decimal("0"))
+    if debt <= 0:
+        return {"already_paid": True, "allocated": Decimal("0"), "leftover": Decimal("0"), "remaining": Decimal("0")}
+    payment = Payment(lease_id=lease.id, amount=amount, period=period, payment_date=today,
+                      source=DataSource.manual, status=PaymentStatus.pending,
+                      confirmed_by_id=confirmed_by_id, confirmed_at=datetime.now())
+    session.add(payment)
+    await session.flush()
+    remaining = amount
+    for charge in charges:
+        allocated = min(remaining, max(charge.amount - charge.paid_amount, Decimal("0")))
+        if allocated > 0:
+            session.add(PaymentAllocation(payment_id=payment.id, charge_id=charge.id, amount=allocated))
+            charge.paid_amount += allocated
+            charge.status = charge_status(charge.amount, charge.paid_amount, charge.due_date, today, already_sent=True)
+            remaining -= allocated
+    outstanding = max(debt - amount, Decimal("0"))
+    payment.status = PaymentStatus.partial if outstanding else PaymentStatus.confirmed
+    return {"already_paid": False, "allocated": amount - remaining, "leftover": remaining, "remaining": outstanding}

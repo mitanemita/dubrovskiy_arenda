@@ -4,11 +4,11 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.enums import ChargeType, LeaseStatus
-from app.db.models import Charge, Lease, Meter, MeterReading, Premises, Tenant
+from app.db.enums import ChargeType, LeaseStatus, PaymentStatus
+from app.db.models import Charge, Lease, Meter, MeterReading, Payment, PaymentAllocation, Premises, StandaloneReceipt, Tenant
 from app.services.billing_service import period_start
 
 
@@ -84,6 +84,20 @@ async def monthly_summary(session: AsyncSession, landlord_id: int, period: date)
         .join(Tenant, Tenant.id == Lease.tenant_id)
         .where(Tenant.landlord_id == landlord_id, Charge.period == period)
     )).scalar_one()
+    standalone = (await session.execute(
+        select(func.coalesce(func.sum(StandaloneReceipt.amount), 0)).where(
+            StandaloneReceipt.landlord_id == landlord_id, StandaloneReceipt.period == period)
+    )).scalar_one()
+    allocated = (select(PaymentAllocation.payment_id, func.sum(PaymentAllocation.amount).label("total"))
+                 .group_by(PaymentAllocation.payment_id).subquery())
+    unallocated = (await session.execute(
+        select(func.coalesce(func.sum(Payment.amount - func.coalesce(allocated.c.total, 0)), 0))
+        .join(Lease, Lease.id == Payment.lease_id)
+        .join(Tenant, Tenant.id == Lease.tenant_id)
+        .outerjoin(allocated, allocated.c.payment_id == Payment.id)
+        .where(Tenant.landlord_id == landlord_id, Payment.period == period,
+               Payment.status.in_([PaymentStatus.confirmed, PaymentStatus.partial]))
+    )).scalar_one()
     # Электричество (начислено) за период
     elec = (await session.execute(
         select(func.coalesce(func.sum(Charge.amount), 0))
@@ -99,7 +113,9 @@ async def monthly_summary(session: AsyncSession, landlord_id: int, period: date)
     )).scalar_one()
     status = await tenant_payment_status(session, landlord_id, period)
     return {
-        "income": Decimal(str(income)),
+        "income": Decimal(str(income)) + Decimal(str(standalone)) + Decimal(str(unallocated)),
+        "unallocated_income": Decimal(str(unallocated)),
+        "standalone_income": Decimal(str(standalone)),
         "expense": Decimal(str(expense)),
         "electricity": Decimal(str(elec)),
         "debtors": status["unpaid"],
@@ -133,9 +149,13 @@ async def electricity_status(session: AsyncSession, landlord_id: int, period: da
     period = period_start(period)
     premises = (await session.execute(
         select(Premises.id, Premises.label)
-        .join(Meter, Meter.premises_id == Premises.id)
-        .where(Premises.landlord_id == landlord_id)
-        .distinct().order_by(Premises.label)
+        .where(Premises.landlord_id == landlord_id, or_(
+            select(Meter.id).where(Meter.premises_id == Premises.id).exists(),
+            select(Charge.id).join(Lease, Lease.id == Charge.lease_id).where(
+                Lease.premises_id == Premises.id, Charge.type == ChargeType.electricity,
+                Charge.period == period).exists(),
+        ))
+        .order_by(Premises.label)
     )).all()
 
     rows: list[dict] = []

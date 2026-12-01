@@ -39,7 +39,7 @@ from app.utils.logger import logger
 from app.bot.keyboards import cancel_kb, finance_back_kb, finance_menu_kb, main_menu_kb
 from app.db.base import async_session_factory
 from app.db.enums import ChargeType, DataSource, ExpenseCategory, LeaseStatus, UserRole
-from app.db.models import Charge, Lease, Meter, MeterReading, Premises, Tenant, User
+from app.db.models import Charge, Lease, Meter, MeterReading, Premises, StandaloneReceipt, Tenant, User
 from app.services import (
     adjustment_service,
     billing_service,
@@ -218,6 +218,11 @@ class PayFSM(StatesGroup):
     amount = State()
 
 
+class IncomeFSM(StatesGroup):
+    cash = State()
+    electricity = State()
+
+
 async def _landlord_id(session, tg_id: int) -> int | None:
     """landlord_id оператора: по пользователю, иначе единственный арендодатель."""
     result = await session.execute(select(User.landlord_id).where(User.tg_id == tg_id))
@@ -384,7 +389,7 @@ async def reset_menu(callback: CallbackQuery, state: FSMContext) -> None:
         [InlineKeyboardButton(text="🗑 За всё время", callback_data="reset:prepare:all")],
         [InlineKeyboardButton(text="◀️ Настройки", callback_data="menu:settings")],
     ])
-    await edit_or_send(callback.message, "Сброс тестовых данных: удаляются отметки оплат и начисленная пеня. Начисления аренды и электричества сохраняются. При сбросе месяца нераспределённые суммы без указанного периода сохраняются; сброс за всё время удаляет их.", reply_markup=kb)
+    await edit_or_send(callback.message, "Сброс тестовых данных: удаляются отметки оплат, свободные поступления и начисленная пеня. Начисления аренды и электричества сохраняются. При сбросе месяца нераспределённые суммы без указанного периода сохраняются; сброс за всё время удаляет их.", reply_markup=kb)
     await callback.answer()
 
 
@@ -420,7 +425,7 @@ async def reset_prepare(callback: CallbackQuery, state: FSMContext) -> None:
         [InlineKeyboardButton(text="Да, сбросить", callback_data=f"reset:confirm:{scope}")],
         [InlineKeyboardButton(text="Отмена", callback_data="reset:menu")],
     ])
-    await edit_or_send(callback.message, f"Удалить отметки оплат и начисленную пеню {label}? Это действие нельзя отменить. Основные начисления сохранятся и снова станут неоплаченными.", reply_markup=kb)
+    await edit_or_send(callback.message, f"Удалить отметки оплат, свободные поступления и начисленную пеню {label}? Это действие нельзя отменить. Основные начисления сохранятся и снова станут неоплаченными.", reply_markup=kb)
     await callback.answer()
 
 
@@ -1465,10 +1470,283 @@ async def _show_payment_picker(callback: CallbackQuery, offset: int) -> None:
     await callback.answer()
 
 
+def _income_menu_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🏠 Рента ежемесячная", callback_data="income:rent")],
+        [InlineKeyboardButton(text="⚡ Электричество", callback_data="income:electricity")],
+        [InlineKeyboardButton(text="💰 Произвольная сумма", callback_data="income:cash")],
+        [InlineKeyboardButton(text="👥 По арендаторам", callback_data="income:tenants")],
+        [InlineKeyboardButton(text="◀️ Учёт и финансы", callback_data="menu:finance")],
+    ])
+
+
 @router.callback_query(F.data == "menu:pay")
 async def payment_manual_menu(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    await _show_payment_picker(callback, 0)
+    await edit_or_send(callback.message, "<b>💰 Поступления</b> — выберите способ:", reply_markup=_income_menu_kb())
+    await callback.answer()
+
+
+async def _income_leases(session, landlord_id: int, period: date):
+    return (await session.execute(
+        select(Lease, Tenant.name, Premises.label)
+        .join(Tenant, Tenant.id == Lease.tenant_id)
+        .join(Premises, Premises.id == Lease.premises_id)
+        .where(Tenant.landlord_id == landlord_id, Lease.status == LeaseStatus.active,
+               Lease.contract_date <= date.today())
+        .order_by(Tenant.name, Lease.id)
+    )).all()
+
+
+async def _show_unpaid_income(callback: CallbackQuery, kind: str, period: date, offset: int, notice: str = "") -> None:
+    charge_type = ChargeType.rent if kind == "rent" else ChargeType.electricity
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, callback.from_user.id)
+        leases = await _income_leases(session, lid, period) if lid else []
+        ids = [lease.id for lease, _, _ in leases]
+        charges = (await session.execute(select(Charge).where(
+            Charge.lease_id.in_(ids), Charge.period == period, Charge.type == charge_type
+        ))).scalars().all() if ids else []
+        by_lease = {}
+        for charge in charges:
+            by_lease.setdefault(charge.lease_id, []).append(charge)
+        unpaid = []
+        for lease, tenant, premises in leases:
+            if (lease.start_date or lease.contract_date) > date.today() or (lease.end_date and lease.end_date < period):
+                continue
+            if billing_service.period_start(lease.start_date or lease.contract_date) > period:
+                continue
+            found = by_lease.get(lease.id, [])
+            balance = sum((max(c.amount - c.paid_amount, Decimal("0")) for c in found), Decimal("0"))
+            if found and balance <= 0:
+                continue
+            if not found and kind == "rent":
+                balance = lease.rent_amount
+                if balance <= 0:
+                    continue
+            unpaid.append((lease, tenant, premises, balance if found or kind == "rent" else None))
+    page, offset, total = _picker_page(unpaid, offset)
+    title = "Рента" if kind == "rent" else "Электричество"
+    lines = [notice + f"<b>{title} за {period:%m.%Y}</b>\nНе оплачено: {total}. Нажмите номер арендатора:"]
+    buttons = []
+    for i, (lease, tenant, premises, balance) in enumerate(page, offset + 1):
+        label = escape(f"{tenant} · {premises} · №{lease.contract_no}".replace("\n", " ")[:110])
+        amount = f"{balance} ₽" if balance is not None else "сумма не указана"
+        lines.append(f"{i}. {label} — {amount}")
+        prefix = "incrent" if kind == "rent" else "incelec"
+        buttons.append(InlineKeyboardButton(text=str(i), callback_data=f"{prefix}:{lease.id}:{_period_code(period)}:{offset}"))
+    if not total:
+        lines.append("Все начисления оплачены или активных договоров нет.")
+    rows = [buttons[i:i + 5] for i in range(0, len(buttons), 5)]
+    nav = _picker_navigation(offset, total, f"incpage:{kind}:{_period_code(period)}")
+    if nav:
+        rows.append(nav)
+    rows.append([InlineKeyboardButton(text="◀️ Поступления", callback_data="menu:pay")])
+    await edit_or_send(callback.message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await callback.answer()
+
+
+@router.callback_query(F.data.in_({"income:rent", "income:electricity"}))
+async def income_unpaid(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await _show_unpaid_income(callback, callback.data.split(":")[1], billing_service.period_start(date.today()), 0)
+
+
+@router.callback_query(F.data.startswith("incpage:"))
+async def income_unpaid_page(callback: CallbackQuery, state: FSMContext) -> None:
+    _, kind, code, offset = callback.data.split(":")
+    if kind not in ("rent", "electricity") or _period_from_code(code) != billing_service.period_start(date.today()):
+        await callback.answer("Откройте список заново", show_alert=True)
+        return
+    await _show_unpaid_income(callback, kind, _period_from_code(code), int(offset))
+
+
+@router.callback_query(F.data.startswith("incrent:"))
+async def income_rent_mark(callback: CallbackQuery, state: FSMContext) -> None:
+    _, lease_text, code, offset = callback.data.split(":")
+    period = _period_from_code(code)
+    if period != billing_service.period_start(date.today()):
+        await callback.answer("Откройте список заново", show_alert=True)
+        return
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, callback.from_user.id)
+        lease = await _owned_lease(session, int(lease_text), lid)
+        if not lease or (lease.start_date or lease.contract_date) > date.today() or (lease.end_date and lease.end_date < period):
+            await callback.answer("Договор не найден", show_alert=True)
+            return
+        # Блокируем договор: повторные нажатия не создают два начисления и платёж.
+        await session.execute(select(Lease.id).where(Lease.id == lease.id).with_for_update())
+        charge = await billing_service.create_rent_charge(session, lease, period)
+        await session.flush()
+        user = (await session.execute(select(User).where(User.tg_id == callback.from_user.id))).scalar_one_or_none()
+        outstanding = await payment_service.pay_period(session, lease.id, period, confirmed_by_id=user.id if user else None, today=date.today(), charge_type=ChargeType.rent)
+        if outstanding <= 0:
+            await callback.answer("Рента уже отмечена", show_alert=True)
+            return
+        await session.commit()
+    await state.clear()
+    await _show_unpaid_income(callback, "rent", period, int(offset), f"✅ Рента отмечена: {outstanding} ₽.\n\n")
+
+
+async def _show_income_tenants(callback: CallbackQuery, offset: int) -> None:
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, callback.from_user.id)
+        tenants = (await session.execute(select(Tenant.id, Tenant.name).where(Tenant.landlord_id == lid).order_by(Tenant.name, Tenant.id))).all() if lid else []
+    page, offset, total = _picker_page(tenants, offset)
+    lines = ["<b>По арендаторам</b> — выберите арендатора:"]
+    buttons = []
+    for i, (tenant_id, name) in enumerate(page, offset + 1):
+        lines.append(f"{i}. {escape(name.replace(chr(10), ' ')[:110])}")
+        buttons.append(InlineKeyboardButton(text=str(i), callback_data=f"inctenant:{tenant_id}"))
+    if not total:
+        lines.append("Арендаторов пока нет.")
+    rows = [buttons[i:i + 5] for i in range(0, len(buttons), 5)]
+    nav = _picker_navigation(offset, total, "inctenants")
+    if nav:
+        rows.append(nav)
+    rows.append([InlineKeyboardButton(text="◀️ Поступления", callback_data="menu:pay")])
+    await edit_or_send(callback.message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await callback.answer()
+
+
+@router.callback_query(F.data == "income:tenants")
+async def income_tenants(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    await _show_income_tenants(callback, 0)
+
+
+@router.callback_query(F.data.startswith("inctenants:"))
+async def income_tenants_page(callback: CallbackQuery, state: FSMContext) -> None:
+    await _show_income_tenants(callback, int(callback.data.split(":")[1]))
+
+
+@router.callback_query(F.data.startswith("inctenant:"))
+async def income_tenant_pick(callback: CallbackQuery, state: FSMContext) -> None:
+    parts = callback.data.split(":")
+    tenant_id = int(parts[1])
+    offset = int(parts[2]) if len(parts) > 2 else 0
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, callback.from_user.id)
+        tenant = (await session.execute(select(Tenant).where(Tenant.id == tenant_id, Tenant.landlord_id == lid))).scalar_one_or_none()
+        if tenant is None:
+            await callback.answer("Арендатор не найден", show_alert=True)
+            return
+        leases = (await session.execute(select(Lease.id, Lease.contract_no, Premises.label, Lease.status).join(Premises, Premises.id == Lease.premises_id).where(Lease.tenant_id == tenant_id).order_by(Lease.id))).all()
+    if len(leases) == 1:
+        await _show_charge_picker(callback, leases[0][0], 0)
+        return
+    page, offset, total = _picker_page(leases, offset)
+    rows = [[InlineKeyboardButton(text=f"{label[:30]} · №{contract[:20]}" + (" (завершён)" if status == LeaseStatus.ended else ""), callback_data=f"pm:{lease_id}")] for lease_id, contract, label, status in page]
+    nav = _picker_navigation(offset, total, f"inctenant:{tenant_id}")
+    if nav:
+        rows.append(nav)
+    rows.append([InlineKeyboardButton(text="◀️ К арендаторам", callback_data="income:tenants")])
+    text = f"<b>{escape(tenant.name)}</b> — выберите договор:" if leases else f"<b>{escape(tenant.name)}</b>: договоров нет."
+    await edit_or_send(callback.message, text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await callback.answer()
+
+
+@router.callback_query(F.data == "income:cash")
+async def income_cash_start(callback: CallbackQuery, state: FSMContext) -> None:
+    period = billing_service.period_start(date.today())
+    await state.clear()
+    await state.update_data(period=_period_code(period))
+    await state.set_state(IncomeFSM.cash)
+    await edit_or_send(callback.message, f"Введите сумму поступления без арендатора за {period:%m.%Y}, ₽:", reply_markup=cancel_kb())
+    await callback.answer()
+
+
+def _valid_income_amount(text: str | None) -> Decimal | None:
+    amount = _parse_amount(text or "")
+    if amount is None or not amount.is_finite() or amount <= 0 or amount > Decimal("9999999999.99") or amount.as_tuple().exponent < -2:
+        return None
+    return amount
+
+
+@router.message(IncomeFSM.cash)
+async def income_cash_save(message: Message, state: FSMContext) -> None:
+    amount = _valid_income_amount(message.text)
+    if amount is None:
+        await wiz_reply(message, "Введите положительную сумму в рублях с точностью до копеек.", reply_markup=cancel_kb())
+        return
+    data = await state.get_data()
+    period = _period_from_code(data["period"])
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, message.from_user.id)
+        if not lid:
+            await wiz_reply(message, "Арендодатель не найден.", reply_markup=main_menu_kb())
+            await state.clear()
+            return
+        user = (await session.execute(select(User).where(User.tg_id == message.from_user.id))).scalar_one_or_none()
+        session.add(StandaloneReceipt(landlord_id=lid, period=period, amount=amount, payment_date=date.today(), created_by_id=user.id if user else None))
+        await session.commit()
+    await state.clear()
+    await wiz_reply(message, f"✅ Поступление без арендатора за {period:%m.%Y}: {amount} ₽.", reply_markup=_income_menu_kb())
+
+
+
+
+@router.callback_query(F.data.startswith("incelec:"))
+async def income_electricity_start(callback: CallbackQuery, state: FSMContext) -> None:
+    try:
+        _, lease_text, code, offset = callback.data.split(":")
+        lease_id, period = int(lease_text), _period_from_code(code)
+        current = billing_service.period_start(date.today())
+        if period not in (current, _shift_month(current, -1)):
+            raise ValueError
+    except ValueError:
+        await callback.answer("Откройте список заново", show_alert=True)
+        return
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, callback.from_user.id)
+        lease = await _owned_lease(session, lease_id, lid)
+        if not lease or billing_service.period_start(lease.start_date or lease.contract_date) > period or (lease.start_date or lease.contract_date) > date.today() or (lease.end_date and lease.end_date < period):
+            await callback.answer("Договор не действовал в этом месяце", show_alert=True)
+            return
+        charges = (await session.execute(select(Charge).where(Charge.lease_id == lease_id, Charge.period == period, Charge.type == ChargeType.electricity))).scalars().all()
+        balance = sum((max(c.amount - c.paid_amount, Decimal("0")) for c in charges), Decimal("0"))
+        if charges and balance <= 0:
+            await callback.answer("Электричество уже оплачено", show_alert=True)
+            return
+        tenant = await session.get(Tenant, lease.tenant_id)
+        tenant_name = escape(tenant.name)
+    await state.clear()
+    await state.update_data(lease_id=lease_id, period=code)
+    await state.set_state(IncomeFSM.electricity)
+    hint = f"Начислено к оплате: {balance} ₽. " if charges else "Начисления пока нет. "
+    kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✖️ Отмена", callback_data="income:electricity")]])
+    await edit_or_send(callback.message, f"⚡ {tenant_name} — электричество за {period:%m.%Y}.\n{hint}Введите сумму поступившей оплаты, ₽:", reply_markup=kb)
+    await callback.answer()
+
+
+@router.message(IncomeFSM.electricity)
+async def income_electricity_save(message: Message, state: FSMContext) -> None:
+    amount = _valid_income_amount(message.text)
+    if amount is None:
+        await wiz_reply(message, "Введите положительную сумму в рублях с точностью до копеек.", reply_markup=cancel_kb())
+        return
+    data = await state.get_data()
+    period = _period_from_code(data["period"])
+    async with async_session_factory() as session:
+        lid = await _landlord_id(session, message.from_user.id)
+        lease = await _owned_lease(session, data["lease_id"], lid)
+        if not lease:
+            await state.clear()
+            await wiz_reply(message, "Договор не найден.", reply_markup=_income_menu_kb())
+            return
+        user = (await session.execute(select(User).where(User.tg_id == message.from_user.id))).scalar_one_or_none()
+        result = await payment_service.pay_electricity(session, lease, period, amount, confirmed_by_id=user.id if user else None, today=date.today())
+        await session.commit()
+    await state.clear()
+    if result["already_paid"]:
+        text = "Электричество уже оплачено, новый платёж не создан."
+    else:
+        text = f"✅ Оплата электричества за {period:%m.%Y}: {amount} ₽."
+        if result["remaining"]:
+            text += f" Остаток долга: {result['remaining']} ₽."
+        if result["leftover"]:
+            text += f" Переплата {result['leftover']} ₽ пока не распределена."
+    await wiz_reply(message, text, reply_markup=_income_menu_kb())
 
 
 @router.callback_query(F.data.startswith("pmpg:"))
@@ -1494,7 +1772,7 @@ async def payment_manual_pick(callback: CallbackQuery, state: FSMContext) -> Non
         # До-начисляем аренду (и электричество, если есть показания) за текущий месяц,
         # чтобы их можно было отметить оплаченными, даже если начисления ещё не сгенерированы.
         lease = await session.get(Lease, lease_id)
-        if lease is not None:
+        if lease is not None and lease.status == LeaseStatus.active:
             await billing_service.create_rent_charge(session, lease, period)
             await billing_service.create_electricity_charge(session, lease, period)
             await session.commit()
@@ -1503,6 +1781,7 @@ async def payment_manual_pick(callback: CallbackQuery, state: FSMContext) -> Non
 
 async def _show_charge_picker(callback: CallbackQuery, lease_id: int, offset: int) -> None:
     async with async_session_factory() as session:
+        lease = await session.get(Lease, lease_id)
         charges = (await session.execute(
             select(Charge).where(Charge.lease_id == lease_id, Charge.amount > Charge.paid_amount)
             .order_by(Charge.period, Charge.type, Charge.id)
@@ -1516,10 +1795,13 @@ async def _show_charge_picker(callback: CallbackQuery, lease_id: int, offset: in
         rows.append(nav)
     current = billing_service.period_start(date.today())
     previous = _shift_month(current, -1)
-    rows.append([InlineKeyboardButton(text=f"✅ Оплатить {current:%m.%Y}", callback_data=f"paymonth:{lease_id}:{_period_code(current)}")])
-    rows.append([InlineKeyboardButton(text=f"✅ Оплатить {previous:%m.%Y}", callback_data=f"paymonth:{lease_id}:{_period_code(previous)}")])
-    rows.append([InlineKeyboardButton(text="💰 Произвольная сумма", callback_data=f"paylump:{lease_id}")])
-    rows.append([InlineKeyboardButton(text="◀️ К договорам", callback_data="menu:pay")])
+    if lease is not None and lease.status == LeaseStatus.active:
+        rows.append([InlineKeyboardButton(text=f"✅ Оплатить {current:%m.%Y}", callback_data=f"paymonth:{lease_id}:{_period_code(current)}")])
+        rows.append([InlineKeyboardButton(text=f"✅ Оплатить {previous:%m.%Y}", callback_data=f"paymonth:{lease_id}:{_period_code(previous)}")])
+        rows.append([InlineKeyboardButton(text=f"⚡ Электричество {current:%m.%Y}", callback_data=f"incelec:{lease_id}:{_period_code(current)}:0")])
+        rows.append([InlineKeyboardButton(text=f"⚡ Электричество {previous:%m.%Y}", callback_data=f"incelec:{lease_id}:{_period_code(previous)}:0")])
+    rows.append([InlineKeyboardButton(text="💰 Произвольная сумма по договору", callback_data=f"paylump:{lease_id}")])
+    rows.append([InlineKeyboardButton(text="◀️ К арендаторам", callback_data="income:tenants")])
     if total:
         pages = (total + _PICKER_PAGE - 1) // _PICKER_PAGE
         lines = [f"Выберите начисление к оплате или «Произвольная сумма»:\nСтр. {offset // _PICKER_PAGE + 1}/{pages}. Нажмите №:"]
@@ -1763,6 +2045,8 @@ async def _show_report_main(callback: CallbackQuery, code: str) -> None:
     lines = [
         f"<b>📊 Сводка за {_period_ru(period)}</b>",
         f"💰 Доход (оплачено): {s['income']} ₽",
+        f"   в том числе без арендатора: {s['standalone_income']} ₽",
+        f"   не распределено по начислениям: {s['unallocated_income']} ₽",
         f"💸 Расход: {s['expense']} ₽",
         f"⚡ Электричество (начислено): {s['electricity']} ₽",
         f"🔴 Должников: {s['debtors']} из {s['leases']}" + (f" · долг {s['total_debt']} ₽" if s['total_debt'] > 0 else ""),
