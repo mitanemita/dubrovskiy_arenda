@@ -18,7 +18,7 @@ MENU_SECTIONS: dict[str, str] = {
 FINANCE_SECTIONS: dict[str, str] = {
     "expense": "💸 Расходы",
     "readings": "🔢 Показания",
-    "pay": "💰 Отметить оплату",
+    "pay": "💰 Поступления",
     "reports": "📊 Отчёты",
     "map": "🗺 Карта базы",
 }
