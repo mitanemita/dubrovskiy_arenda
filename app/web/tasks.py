@@ -5,7 +5,7 @@ from aiohttp import web
 from sqlalchemy import select
 
 from app.db.enums import TaskPriority, TaskStatus
-from app.db.models import Task, User
+from app.db.models import Task
 from app.services import task_service
 from app.web.finance import today
 from app.web.pages import e, page
@@ -109,7 +109,7 @@ async def save(request):
         if due is not None and task.due_date != due:
             await task_service.set_due_date(db, task.id, due)
     else:
-        user_id = await db.scalar(select(User.id).where(User.tg_id == request["tg_id"]))
+        user_id = request["operator_id"]
         await task_service.create_task(db, landlord_id=request["landlord"], title=title, priority=priority,
                                        description=description, assignee=assignee, due_date=due, created_by_id=user_id, today=today())
     await db.commit()

@@ -7,7 +7,6 @@ import re
 
 from aiohttp import web
 
-from app.bot.access import is_allowed
 from app.config import get_settings
 from app.db.base import async_session_factory
 from app.services import directory_service, expense_service, karta_service, report_service, task_service
@@ -107,7 +106,7 @@ async def map_plan(request):
     return web.Response(body=html, content_type="text/html", charset="utf-8")
 
 
-def mount(app: web.Application, auth: Auth, bot_username: str, public_url: str):
+def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, operator_id, delivery_url):
     url = urlsplit(public_url)
     origin = f"{url.scheme}://{url.netloc}"
     secure = url.scheme == "https"
@@ -123,14 +122,16 @@ def mount(app: web.Application, auth: Auth, bot_username: str, public_url: str):
                 response = await handler(request)
             else:
                 token = request.cookies.get(COOKIE, "")
-                tg_id = auth.user(token)
-                if tg_id is None or not await is_allowed(tg_id):
+                employee_id = auth.user(token)
+                if employee_id is None or not await is_allowed(employee_id):
                     raise web.HTTPSeeOther("/app/login")
                 async with async_session_factory() as db:
                     landlord = await get_default_landlord_id(db)
                     if landlord is None:
                         raise web.HTTPServiceUnavailable(text="Рабочая база ещё не настроена.")
-                    request["db"], request["landlord"], request["tg_id"] = db, landlord, tg_id
+                    request["db"], request["landlord"] = db, landlord
+                    if request.method == "POST":
+                        request["operator_id"] = await operator_id(db, employee_id)
                     response = await handler(request)
         except CapacityExceeded as exc:
             response = page("Вход в кабинет", f'<p role="alert">{e(exc)}</p>', status=429)
@@ -145,14 +146,14 @@ def mount(app: web.Application, auth: Auth, bot_username: str, public_url: str):
 
     def login_state(token, error=""):
         pending = auth.pending(token)
-        link = f"https://t.me/{bot_username}?start=web_{pending.telegram_token}" if pending else ""
+        link = delivery_url(pending.delivery_token) if pending else ""
         return login(error, url=link)
 
     async def login_start(request):
         data = await request.post()
-        raw = str(data.get("tg_id", "")).strip()
+        raw = str(data.get("employee_id", "")).strip()
         if not re.fullmatch(r"[0-9]{1,19}", raw) or not 0 < int(raw) < 2**63:
-            return login("Введите числовой Telegram ID.")
+            return login("Введите числовой ID сотрудника.")
         token = auth.begin(int(raw))
         response = login_state(token)
         response.set_cookie(LOGIN_COOKIE, token, max_age=LOGIN_TTL, secure=secure, httponly=True, samesite="Strict", path="/app/")
@@ -165,13 +166,13 @@ def mount(app: web.Application, auth: Auth, bot_username: str, public_url: str):
             return login("Время подтверждения истекло. Начните вход заново.")
         data = await request.post()
         code = str(data.get("code", "")).strip()
-        if not re.fullmatch(r"[0-9]{6}", code) or not await is_allowed(pending.tg_id):
-            return login_state(token, "Проверьте код из Telegram.")
+        if not re.fullmatch(r"[0-9]{6}", code) or not await is_allowed(pending.employee_id):
+            return login_state(token, "Проверьте одноразовый код.")
         session = auth.finish(token, code)
         if session is None:
             if pending.attempts >= 5:
                 return login("Попытки исчерпаны. Начните вход заново.")
-            return login_state(token, "Проверьте код из Telegram.")
+            return login_state(token, "Проверьте одноразовый код.")
         response = web.HTTPSeeOther("/app/")
         response.del_cookie(LOGIN_COOKIE, path="/app/")
         old = request.cookies.get(COOKIE, "")
@@ -219,6 +220,7 @@ def mount(app: web.Application, auth: Auth, bot_username: str, public_url: str):
         web.get("/app/finance", finance),
         web.post("/app/finance/expense", finance_forms.save_expense),
         web.post("/app/finance/reading", finance_forms.save_reading),
+        web.post("/app/finance/receipt", finance_forms.save_receipt),
         web.get("/app/directory", directory),
         web.get("/app/map", map_page),
         web.get("/app/map/plan", map_plan),

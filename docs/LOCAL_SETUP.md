@@ -64,11 +64,7 @@ cd dubrovskiy_arenda
 > Актуальная версия — ветка `main` (она скачивается по умолчанию). Обновлять потом
 > командой `./deploy.sh db migrate bot` — см. `docs/MAC_COMMANDS.md`.
 
-Создать `.env` из примера:
-- Windows: `copy .env.example .env`
-- macOS: `cp .env.example .env`
-
-Открыть `.env` в редакторе (сохранять в UTF-8) и заполнить минимум:
+Создать локальный `.env` в редакторе (сохранять в UTF-8) и заполнить минимум:
 
 ```ini
 BOT_TOKEN=<токен ТЕСТОВОГО бота>

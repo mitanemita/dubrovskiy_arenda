@@ -14,14 +14,16 @@ from aiogram.types import Message
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.types import ErrorEvent
+from sqlalchemy import select
 
 from app.bot import karta_web, notifier
-from app.bot.access import AccessMiddleware
+from app.bot.access import AccessMiddleware, is_allowed
 from app.bot.handlers import router
 from app.bot.handlers_admin import router as admin_router
 from app.bot.handlers_directory import router as directory_router
 from app.config import get_settings
 from app.db.base import async_session_factory
+from app.db.models import User
 from app.scheduler.runner import build_scheduler
 from app.utils.logger import logger
 from app.version import version_line
@@ -103,7 +105,16 @@ async def run() -> None:
         else:
             auth = Auth()
             web_app = karta_web.build_app()
-            mount(web_app, auth, (await bot.get_me()).username, public_url)
+            username = (await bot.get_me()).username
+
+            async def operator_id(session, employee_id):
+                return await session.scalar(select(User.id).where(User.tg_id == employee_id))
+
+            def delivery_url(token: str) -> str:
+                return f"https://t.me/{username}?start=web_{token}"
+
+            mount(web_app, auth, public_url, is_allowed=is_allowed, operator_id=operator_id,
+                  delivery_url=delivery_url)
             web_router = Router()
 
             @web_router.message(CommandStart(deep_link=True, magic=F.args.regexp(r"^web_[A-Za-z0-9_-]{32}$")), F.chat.type == "private")

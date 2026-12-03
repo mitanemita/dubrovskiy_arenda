@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db.enums import ExpenseCategory
-from app.db.models import Meter, Premises, User
+from app.db.models import Meter, Premises, StandaloneReceipt
 from app.services import billing_service, directory_service, expense_service, reading_service
 from app.web.pages import e, page
 
@@ -76,7 +76,7 @@ async def save_expense(request):
     except ValueError as exc:
         return form_error(str(exc))
     db = request["db"]
-    user_id = await db.scalar(select(User.id).where(User.tg_id == request["tg_id"]))
+    user_id = request["operator_id"]
     await expense_service.add_expense(
         db, landlord_id=request["landlord"], category=ExpenseCategory(data["category"]),
         amount=amount, period=period, description=description, created_by_id=user_id,
@@ -98,7 +98,7 @@ async def save_reading(request):
         ).with_for_update())
         if meter is None:
             raise ValueError("Счётчик не найден.")
-        user_id = await db.scalar(select(User.id).where(User.tg_id == request["tg_id"]))
+        user_id = request["operator_id"]
         await reading_service.upsert_reading(db, meter, period=period, curr_value=amount, created_by_id=user_id)
         await db.flush()
         next_period = await reading_service.next_reading_period(db, meter.id, period)
@@ -115,4 +115,29 @@ async def save_reading(request):
 async def forms(request, period):
     meters = await directory_service.list_meters(request["db"], request["landlord"])
     return f"""<details class="panel"><summary>Добавить расход</summary>{expense_form(period)}</details>
-<details class="panel"><summary>Внести показания</summary>{reading_form(period, meters)}</details>"""
+<details class="panel"><summary>Внести показания</summary>{reading_form(period, meters)}</details>
+<details class="panel"><summary>Поступление без договора</summary>{receipt_form(period)}</details>"""
+
+
+def receipt_form(period):
+    return f"""<form method="post" action="/app/finance/receipt">
+<div class="grid"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
+<label>Сумма, ₽<input name="amount" inputmode="decimal" required></label></div>
+<button>Записать поступление</button></form>"""
+
+
+async def save_receipt(request):
+    data = await request.post()
+    try:
+        period, amount = entry(data)
+        if amount <= 0:
+            raise ValueError("Введите положительную сумму.")
+    except ValueError as exc:
+        return form_error(str(exc))
+    db = request["db"]
+    db.add(StandaloneReceipt(
+        landlord_id=request["landlord"], period=period, amount=amount,
+        payment_date=today(), created_by_id=request["operator_id"],
+    ))
+    await db.commit()
+    return web.HTTPSeeOther(f"/app/finance?month={period:%Y-%m}")

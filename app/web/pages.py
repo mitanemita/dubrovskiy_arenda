@@ -32,11 +32,11 @@ def page(title: str, body: str, *, signed_in: bool = False, status: int = 200) -
 
 def login(error="", *, url=""):
     note = f'<p class="notice" role="alert">{e(error)}</p>' if error else ""
-    form = f"""<p>Откройте Telegram и нажмите «Запустить». Затем введите здесь код из сообщения бота.</p>
-<a class="button" href="{e(url)}" target="_blank" rel="noopener noreferrer">Подтвердить в Telegram</a>
-<form method="post" action="/app/confirm"><label>Код из Telegram<input name="code" inputmode="numeric" pattern="[0-9]{{6}}" autocomplete="one-time-code" required></label><button>Войти</button></form>
+    form = f"""<p>Получите одноразовый код в службе подтверждения и введите его здесь.</p>
+<a class="button" href="{e(url)}" target="_blank" rel="noopener noreferrer">Получить код</a>
+<form method="post" action="/app/confirm"><label>Одноразовый код<input name="code" inputmode="numeric" pattern="[0-9]{{6}}" autocomplete="one-time-code" required></label><button>Войти</button></form>
 <a href="/app/login">Начать заново</a>""" if url else """
-<p>Введите Telegram ID, привязанный к вашему рабочему аккаунту.</p>
-<form method="post" action="/app/login"><label>Telegram ID<input name="tg_id" inputmode="numeric" pattern="[0-9]{1,19}" required></label>
+<p>Введите ID, привязанный к вашему рабочему аккаунту.</p>
+<form method="post" action="/app/login"><label>ID сотрудника<input name="employee_id" inputmode="numeric" pattern="[0-9]{1,19}" required></label>
 <button>Продолжить</button></form>"""
     return page("Вход", f'<section class="signin panel"><h1>Вход в кабинет</h1>{note}{form}</section>')
