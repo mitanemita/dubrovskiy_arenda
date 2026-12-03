@@ -53,3 +53,9 @@ button, .button {
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .65rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 iframe { width: 100%; min-height: 70vh; border: 1px solid var(--line); border-radius: .75rem; background: white; }
+details > summary { cursor: pointer; font-weight: 700; }
+details[open] > summary { margin-bottom: .85rem; }
+.panel ul { padding-inline-start: 1.15rem; }
+.panel li + li { margin-top: .5rem; }
+td form { min-width: 9rem; margin-top: .6rem; }
+:focus-visible { outline: 3px solid #518b74; outline-offset: 3px; }

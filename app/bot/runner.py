@@ -20,6 +20,7 @@ from app.bot import karta_web, notifier
 from app.bot.access import AccessMiddleware, is_allowed
 from app.bot.handlers import router
 from app.bot.handlers_admin import router as admin_router
+from app.bot.handlers_admin import _is_admin, _landlord_id
 from app.bot.handlers_directory import router as directory_router
 from app.config import get_settings
 from app.db.base import async_session_factory
@@ -113,7 +114,8 @@ async def run() -> None:
             def delivery_url(token: str) -> str:
                 return f"https://t.me/{username}?start=web_{token}"
 
-            mount(web_app, auth, public_url, is_allowed=is_allowed, operator_id=operator_id,
+            mount(web_app, auth, public_url, is_allowed=is_allowed, landlord_id=_landlord_id,
+                  operator_id=operator_id, is_admin=_is_admin,
                   delivery_url=delivery_url)
             web_router = Router()
 

@@ -12,7 +12,7 @@ def page(title: str, body: str, *, signed_in: bool = False, status: int = 200) -
     nav = """
       <nav aria-label="Разделы"><a href="/app/">Обзор</a><a href="/app/tasks">Задачи</a>
       <a href="/app/finance">Финансы</a><a href="/app/directory">Справочники</a>
-      <a href="/app/map">Карта</a></nav>
+      <a href="/app/map">Карта</a><a href="/app/settings">Настройки</a></nav>
       <form method="post" action="/app/logout"><button class="quiet">Выйти</button></form>
     """ if signed_in else ""
     return web.Response(status=status, content_type="text/html", text=f"""<!doctype html>

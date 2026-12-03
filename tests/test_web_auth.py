@@ -39,3 +39,14 @@ class WebAuthTest(unittest.TestCase):
             session = auth.finish(browser, code)
         with patch("app.web.auth.monotonic", return_value=100 + SESSION_TTL):
             self.assertIsNone(auth.user(session))
+
+
+class SubmissionTest(unittest.TestCase):
+    def test_only_same_session_can_consume_confirmation_once(self):
+        from app.web.auth import Submissions
+
+        submissions = Submissions()
+        key = submissions.begin("owner")
+        self.assertFalse(submissions.take("other", key))
+        self.assertTrue(submissions.take("owner", key))
+        self.assertFalse(submissions.take("owner", key))
