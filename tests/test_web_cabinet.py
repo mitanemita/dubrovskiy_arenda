@@ -2,12 +2,15 @@
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
+import os
 import re
 
+import pytest_asyncio
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy import select
 
+from app.db.base import async_session_factory
 from app.db.enums import ExpenseCategory, OrgType
 from app.db.models import Adjustment, Charge, Expense, Landlord, Payment
 from app.services import directory_service
@@ -15,7 +18,17 @@ from app.web import server
 from app.web.auth import Auth, COOKIE
 
 
-async def test_cabinet_records_rent_once_and_scope_checks_corrections(session, monkeypatch):
+@pytest_asyncio.fixture
+async def web_session(session):
+    if os.environ.get("CABINET_POSTGRES_TEST") == "1":
+        async with async_session_factory() as pg_session:
+            yield pg_session
+    else:
+        yield session
+
+
+async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_session, monkeypatch):
+    session = web_session
     owner = Landlord(name="База", inn="1234567890", type=OrgType.ooo)
     other = Landlord(name="Другая база", inn="2345678901", type=OrgType.ooo)
     session.add_all([owner, other])
