@@ -214,6 +214,9 @@ async def upsert_penalty_charge(
         session.add(charge)
     else:
         # Пересчёт: пеня не может стать меньше уже оплаченной части
-        charge.amount = amount
+        charge.amount = max(amount, charge.paid_amount)
+        charge.status = charge_status(
+            charge.amount, charge.paid_amount, charge.due_date, today, already_sent=True
+        )
         charge.description = f"Пеня за просрочку ({days} дн.) за {period.strftime('%m.%Y')}"
     return charge

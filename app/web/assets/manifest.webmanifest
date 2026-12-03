@@ -1,0 +1,24 @@
+{
+  "name": "Дубровский Аренда",
+  "short_name": "Аренда",
+  "id": "/app/",
+  "scope": "/app/",
+  "start_url": "/app/",
+  "display": "standalone",
+  "background_color": "#f0f4f1",
+  "theme_color": "#153a32",
+  "icons": [
+    {
+      "src": "/app/assets/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "/app/assets/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any"
+    }
+  ]
+}

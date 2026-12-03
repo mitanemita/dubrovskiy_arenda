@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import asyncio
+import re
+from urllib.parse import urlsplit
 
-from aiogram import BaseMiddleware, Bot, Dispatcher
+from aiogram import BaseMiddleware, Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.filters import CommandStart
+from aiogram.filters.command import CommandObject
+from aiogram.types import Message
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.types import ErrorEvent
@@ -20,6 +25,9 @@ from app.db.base import async_session_factory
 from app.scheduler.runner import build_scheduler
 from app.utils.logger import logger
 from app.version import version_line
+from app.services.karta_link import base_url
+from app.web.auth import Auth
+from app.web.server import mount
 
 # Интервал проверки очереди TG-уведомлений, сек
 DISPATCH_INTERVAL = 15
@@ -85,6 +93,30 @@ async def run() -> None:
     dp.message.outer_middleware(AccessMiddleware())
     dp.callback_query.outer_middleware(AccessMiddleware())
     dp.message.middleware(FSMCleanupMiddleware())
+    web_app = None
+    if get_settings().web_enabled:
+        public_url = base_url()
+        parts = urlsplit(public_url or "")
+        local = parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1"}
+        if not parts.hostname or parts.path or parts.query or parts.fragment or (parts.scheme != "https" and not local):
+            logger.error("Для кабинета задайте PUBLIC_BASE_URL с HTTPS или HTTP на localhost")
+        else:
+            auth = Auth()
+            web_app = karta_web.build_app()
+            mount(web_app, auth, (await bot.get_me()).username, public_url)
+            web_router = Router()
+
+            @web_router.message(CommandStart(deep_link=True, magic=F.args.regexp(r"^web_[A-Za-z0-9_-]{32}$")), F.chat.type == "private")
+            async def web_login(message: Message, command: CommandObject) -> None:
+                token = re.fullmatch(r"web_([A-Za-z0-9_-]{32})", command.args or "")
+                code = auth.issue_code(token[1], message.from_user.id) if token and message.from_user else None
+                if code is None:
+                    await message.answer("Запрос на вход недействителен. Начните вход в браузере.")
+                    return
+                await message.answer(f"Код для входа в кабинет: <code>{code}</code>\nВведите его на странице входа.")
+
+            dp.include_router(web_router)
+
     dp.include_router(router)
     dp.include_router(admin_router)
     dp.include_router(directory_router)
@@ -118,7 +150,7 @@ async def run() -> None:
     scheduler = build_scheduler()
     scheduler.start()
     dispatch_task = asyncio.create_task(_dispatch_loop(bot))
-    karta_runner = await karta_web.start()  # None, если PUBLIC_BASE_URL не задан
+    karta_runner = await karta_web.start(web_app)  # None, если PUBLIC_BASE_URL не задан
     logger.info("Бот и планировщик запущены (polling), версия: %s", version_line())
     try:
         # drop_pending_updates — чистим backlog (в т.ч. после сбоя/двойного запуска).
