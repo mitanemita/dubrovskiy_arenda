@@ -11861,6 +11861,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const litera = typeof data.litera === 'string' ? data.litera.trim() : '';
     return {...item, label: data.label, area: data.area, readiness: data.readiness, literaRecord: data.litera_record,
       tenants: data.tenants, rent_fact: data.rent_fact, factRate: data.fact_rate,
+      coveredByGroupLease: data.covered_by_group_lease === true,
       rate: data.rate,
       address: data.address, occupied: data.occupied,
       mapReference: data.map_reference,
@@ -12262,7 +12263,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     if (item.accountRecord || !item.plan) card.append(statusBadge(item));
     rows.push(
       ...(item.siteUnassigned ? [['Площадка в БД', 'Не назначена']] : []),
-      ...(kind === 'room' && item.accountRecord ? rentDetails(item) : []),
+      ...(kind === 'room' && item.accountRecord ?
+        rentDetails(item).filter((_, index) => !item.coveredByGroupLease || index === 0 || index === 3) : []),
       ...(item.accountRecord ? [
         ['Адрес', item.address],
         ['Готовность', Object.hasOwn(readiness, item.readiness) && readiness[item.readiness]],

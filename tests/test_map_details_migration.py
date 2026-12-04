@@ -100,3 +100,47 @@ def test_room_accounting_migration_restores_missing_areas_without_overwriting_co
         assert conn.execute("SELECT map_contour_id,area FROM premises WHERE id=28").fetchone() == (None, 90.6)
         assert conn.execute("SELECT premises_id,rent_amount FROM leases ORDER BY id").fetchall() == [(26, 30000), (28, 60000)]
         assert conn.execute("SELECT drawing FROM map_spaces WHERE contour_id='room-113'").fetchone()[0] == '{"id": "room-113"}'
+
+
+def test_whole_litera_migration_keeps_lease_and_adds_individual_rooms(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    db = tmp_path / "whole-litera.sqlite"
+    env = {**os.environ, "DATABASE_URL": f"sqlite+aiosqlite:///{db}"}
+
+    def migrate(revision):
+        subprocess.run([sys.executable, "-m", "alembic", "upgrade", revision], cwd=repo, env=env,
+                       check=True, capture_output=True, text=True)
+
+    migrate("0018")
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO landlords (id,name,type,inn,tax_mode) VALUES (1,'Владелец','ip','123456789012','ausn')")
+        conn.execute("INSERT INTO property_sites (id,landlord_id,name,template_key) VALUES (1,1,'Краснодар','krasnodar')")
+        conn.execute("INSERT INTO tenants (id,landlord_id,name,type,inn) VALUES (1,1,'Арендатор','ooo','1234567890')")
+        conn.executemany("INSERT INTO map_literas (landlord_id,key,name,parameters) VALUES (1,?,?,'{}')",
+                         [(name, name) for name in ("К5", "Е3", "О2")])
+        conn.executemany("INSERT INTO map_spaces (landlord_id,contour_id,litera_key,drawing) VALUES (1,?,?,?)",
+                         [(f"room-{n}", litera, json.dumps({"id": f"room-{n}"}))
+                          for litera, numbers in (("К5", range(6, 14)), ("Е3", range(91, 97)), ("О2", (122, 123)))
+                          for n in numbers])
+        conn.executemany("INSERT INTO premises (id,landlord_id,label,litera,site_id,area,map_contour_id,is_occupied) "
+                         "VALUES (?,1,?,?,1,?,?,?)", [
+            (25, "Краснодар К5", "К5", 163.5, None, True),
+            (26, "Краснодар Е3", "Е3", 53, "room-91", True),
+            (27, "Краснодар О2", "О2", 70.1, "room-122", True),
+        ])
+        conn.executemany("INSERT INTO leases (id,tenant_id,premises_id,contract_no,contract_date,rent_amount,"
+                         "payment_day,penalty_rate,penalty_base,status) VALUES (?,1,?,?,'2026-01-01',?,5,0.1,'full','active')", [
+            (1, 25, "K5", 40000), (2, 26, "E3", 30000), (3, 27, "O2", 25000),
+        ])
+    migrate("head")
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT premises_id,rent_amount FROM leases ORDER BY id").fetchall() == [
+            (25, 40000), (26, 30000), (27, 25000),
+        ]
+        assert conn.execute("SELECT map_contour_id,area FROM premises WHERE id IN (25,26,27) ORDER BY id").fetchall() == [
+            (None, 163.5), (None, 53), ("room-122", 70.1),
+        ]
+        for parent_id, count, area in [(25, 8, 163.5), (26, 6, 53), (27, 0, 0)]:
+            rooms = conn.execute("SELECT area FROM premises WHERE lease_scope_id=?", (parent_id,)).fetchall()
+            assert len(rooms) == count
+            assert round(sum(room[0] for room in rooms), 2) == area
