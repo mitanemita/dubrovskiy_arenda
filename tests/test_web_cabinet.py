@@ -11,8 +11,9 @@ import pytest_asyncio
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.db.base import async_session_factory
+from app.config import get_settings
 from app.db.enums import ExpenseCategory, OrgType
 from app.db.models import Adjustment, Charge, Expense, Landlord, Payment, Task
 from app.services import directory_service
@@ -24,8 +25,13 @@ from app.web.keys import issue_key
 @pytest_asyncio.fixture
 async def web_session(session):
     if os.environ.get("CABINET_POSTGRES_TEST") == "1":
-        async with async_session_factory() as pg_session:
-            yield pg_session
+        engine = create_async_engine(get_settings().sqlalchemy_dsn, pool_pre_ping=True)
+        try:
+            sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+            async with sessions() as pg_session:
+                yield pg_session
+        finally:
+            await engine.dispose()
     else:
         yield session
 
