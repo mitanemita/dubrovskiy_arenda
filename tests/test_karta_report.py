@@ -494,3 +494,38 @@ async def test_live_room_and_occupancy_move_with_litera(session, landlord):
     assert current["К3"]["status"] == "busy"
     html, _ = await karta_service.render_html(session, landlord.id)
     assert "Склад &amp; офис" in html.decode()
+
+
+async def test_technical_map_binding_survives_directory_changes(session, landlord, monkeypatch):
+    import json
+
+    room = await directory_service.create_premises(
+        session, landlord_id=landlord.id, label="Склад </script><script>", litera="К1",
+    )
+    unbound = await directory_service.create_premises(
+        session, landlord_id=landlord.id, label="Без контура", litera="К1",
+    )
+    await session.flush()
+    for item in (room, unbound):
+        await directory_service.update_premises_field(session, item.id, "site", "Краснодар")
+    monkeypatch.setenv("KARTA_TECHNICAL_BINDINGS", json.dumps({"rooms": {str(room.id): "room-60"}}))
+
+    async def room_data():
+        await session.flush()
+        html = (await karta_service.render_technical_html(session, landlord.id)).decode()
+        match = karta_service.TECHNICAL_DATA.search(html)
+        raw = html[match.end(1):match.start(2)]
+        assert "<" not in raw
+        return {entry["id"]: entry for entry in json.loads(raw)["rooms"]}
+
+    room.area, room.readiness = Decimal("118.50"), "ready"
+    before = await room_data()
+    assert before[room.id]["status"] == "free"
+    assert before[room.id]["area"] == "118.50"
+    assert before[unbound.id]["contour_id"] is None
+
+    room.litera, room.area, room.readiness = "К9", Decimal("122.25"), "notready"
+    after = await room_data()
+    assert after[room.id] == {**before[room.id], "litera": "К9", "area": "122.25", "status": "notready",
+                              "readiness": "notready"}
+    assert after[unbound.id]["litera"] == "К1"

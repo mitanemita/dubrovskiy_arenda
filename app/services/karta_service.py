@@ -6,6 +6,9 @@
 from __future__ import annotations
 
 import copy
+import json
+import os
+import re
 from datetime import datetime
 from decimal import Decimal
 from html import escape
@@ -20,6 +23,8 @@ from app.db.models import Lease, Premises, PropertySite, Tenant
 from app.karta import karta
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "karta" / "Karta-krasnodar.html"
+TECHNICAL_TEMPLATE_PATH = TEMPLATE_PATH.with_name("technical.html")
+TECHNICAL_DATA = re.compile(r'(<script id="technical-map-data" type="application/json">).*?(</script>)', re.S)
 
 
 @lru_cache(maxsize=1)
@@ -36,14 +41,14 @@ def _key(litera: str | None) -> str:
     return "Г3" if s == "ГЗ" else s
 
 
-async def _krasnodar_by_litera(session: AsyncSession, landlord_id: int) -> dict[str, dict]:
+async def _krasnodar_premises(session: AsyncSession, landlord_id: int):
     """Учитывает только помещения, которые пользователь отнёс к Краснодару."""
     sites = (await session.execute(select(PropertySite).where(
         PropertySite.landlord_id == landlord_id
     ))).scalars().all()
     site_ids = [site.id for site in sites if site.template_key == "krasnodar"]
     if not site_ids:
-        return {}
+        return [], {}
     premises = (await session.execute(select(Premises).where(
         Premises.landlord_id == landlord_id, Premises.site_id.in_(site_ids)
     ).order_by(Premises.id))).scalars().all()
@@ -52,12 +57,17 @@ async def _krasnodar_by_litera(session: AsyncSession, landlord_id: int) -> dict[
         .join(Lease, Lease.premises_id == Premises.id)
         .join(Tenant, Tenant.id == Lease.tenant_id)
         .where(Premises.landlord_id == landlord_id, Premises.site_id.in_(site_ids),
-               Lease.status == LeaseStatus.active)
+               Tenant.landlord_id == landlord_id, Lease.status == LeaseStatus.active)
         .order_by(Premises.id, Lease.id)
     )).all()
     by_premises: dict[int, list] = {}
     for pid, tenant, rent in active:
         by_premises.setdefault(pid, []).append((tenant, rent))
+    return premises, by_premises
+
+
+async def _krasnodar_by_litera(session: AsyncSession, landlord_id: int) -> dict[str, dict]:
+    premises, by_premises = await _krasnodar_premises(session, landlord_id)
     result: dict[str, dict] = {}
     for p in premises:
         if not p.litera:
@@ -158,6 +168,77 @@ async def build_data(session: AsyncSession, landlord_id: int) -> tuple[list[dict
         karta.update(data, item["id"], **fields)
     not_on_plan = sorted(v["litera"] for k, v in assigned.items() if k not in on_plan)
     return data, not_on_plan
+
+
+@lru_cache(maxsize=1)
+def _technical_template():
+    html = TECHNICAL_TEMPLATE_PATH.read_text(encoding="utf-8")
+
+    def geometry(name):
+        match = re.search(rf'<script id="{name}" type="application/json">(.*?)</script>', html, re.S)
+        if not match:
+            raise ValueError(f"Missing geometry block: {name}")
+        return json.loads(match[1])
+
+    rooms = {room["id"] for room in geometry("room-geometry")}
+    stairs = {
+        f"stair-{stair['id']}@{location['floor']}"
+        for stair in geometry("stair-geometry") for location in stair["locations"]
+    }
+    return html, rooms, stairs
+
+
+def _technical_bindings(room_ids, stair_ids):
+    bindings = json.loads(os.getenv("KARTA_TECHNICAL_BINDINGS") or "{}")
+    if not isinstance(bindings, dict) or set(bindings) - {"rooms", "stairs"}:
+        raise ValueError("Invalid KARTA_TECHNICAL_BINDINGS")
+    rooms, stairs = bindings.get("rooms", {}), bindings.get("stairs", {})
+    if not isinstance(rooms, dict) or not isinstance(stairs, dict):
+        raise ValueError("Room and stair bindings must be objects")
+    if any(not re.fullmatch(r"[1-9][0-9]*", key) or not isinstance(value, str) or value not in room_ids
+           for key, value in rooms.items()) or len(set(rooms.values())) != len(rooms):
+        raise ValueError("Invalid or repeated room contour binding")
+    if any(key not in stair_ids or not isinstance(value, str) or not 1 <= len(value.strip()) <= 32
+           for key, value in stairs.items()):
+        raise ValueError("Invalid stair contour binding")
+    return rooms, stairs
+
+
+async def render_technical_html(session: AsyncSession, landlord_id: int) -> bytes:
+    html, room_ids, stair_ids = _technical_template()
+    room_bindings, stair_bindings = _technical_bindings(room_ids, stair_ids)
+    premises, by_premises = await _krasnodar_premises(session, landlord_id)
+    data = {"rooms": [], "stairs": []}
+    ready_status = {
+        "ready": "free", "notready": "notready", "closed": "closed", "tech": "tech", "build": "build",
+    }
+    for room in premises:
+        leases = by_premises.get(room.id, [])
+        rents = [rent for _, rent in leases]
+        status = "busy" if leases else "unknown" if room.is_occupied else ready_status.get(room.readiness, "unknown")
+        data["rooms"].append({
+            "id": room.id,
+            "contour_id": room_bindings.get(str(room.id)),
+            "litera": room.litera,
+            "label": room.label,
+            "area": str(room.area) if room.area is not None and room.area > 0 else None,
+            "readiness": room.readiness,
+            "status": status,
+            "tenants": ", ".join(dict.fromkeys(tenant for tenant, _ in leases)) or None,
+            "rent_fact": str(sum(rents, Decimal(0))) if rents and all(rent is not None for rent in rents) else None,
+            "rate": str(room.asking_rate) if room.asking_rate is not None else None,
+        })
+    # Stair assignments describe individual landings and have no corresponding rent record.
+    if premises:
+        data["stairs"] = [
+            {"contour_id": contour_id, "litera": litera.strip(), "status": "tech"}
+            for contour_id, litera in stair_bindings.items()
+        ]
+    payload = json.dumps(data, ensure_ascii=False).replace("<", r"\u003c")
+    rendered, replacements = TECHNICAL_DATA.subn(lambda m: m[1] + payload + m[2], html)
+    if replacements != 1:
+        raise ValueError("Expected one server data block in technical.html")
+    return rendered.encode("utf-8")
 
 
 async def unassigned_count(session: AsyncSession, landlord_id: int) -> int:

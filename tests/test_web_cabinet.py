@@ -78,6 +78,8 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
     lease_id = lease.id
     path = f"/app/finance/contracts/{lease_id}"
     async with TestClient(TestServer(app)) as client:
+        denied_map = await client.get("/app/map/plan", allow_redirects=False)
+        assert denied_map.status == 303
         login_page = await client.get("/app/login")
         assert login_page.headers["Referrer-Policy"] == "same-origin"
         for origin in ("null", "https://other.example"):
@@ -98,6 +100,10 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         for route in ["/app/directory", "/app/directory/premises/new", "/app/settings", "/app/finance"]:
             response = await client.get(route, headers=headers)
             assert response.status == 200, route
+        map_response = await client.get("/app/map/plan", headers=headers)
+        assert map_response.status == 200
+        assert map_response.headers["Cache-Control"] == "no-store"
+        assert 'id="technical-map-data"' in await map_response.text()
         foreign = await client.get(f"/app/finance/correct/expense/{foreign_id}", headers=headers)
         assert foreign.status == 404
         response = await client.get(f"{path}?month=2025-01", headers=headers)
