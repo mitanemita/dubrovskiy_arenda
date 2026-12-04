@@ -75,6 +75,13 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
     headers = {"Origin": "http://localhost"}
     path = f"/app/finance/contracts/{lease.id}"
     async with TestClient(TestServer(app)) as client:
+        login_page = await client.get("/app/login")
+        assert login_page.headers["Referrer-Policy"] == "same-origin"
+        for origin in ("null", "https://other.example"):
+            blocked = await client.post("/app/login", headers={"Origin": origin},
+                                        data={"access_key": old_key}, allow_redirects=False)
+            assert blocked.status == 403
+            assert LOGIN_COOKIE not in blocked.cookies
         rejected = await client.post("/app/login", headers=headers, data={"access_key": "123"})
         assert LOGIN_COOKIE not in rejected.cookies
         started = await client.post("/app/login", headers=headers, data={"access_key": old_key})

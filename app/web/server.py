@@ -164,7 +164,8 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Robots-Tag"] = "noindex"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        # Браузер подставляет Origin: null для POST HTML-формы при no-referrer.
+        response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Frame-Options"] = "SAMEORIGIN" if request.path == "/app/map/plan" else "DENY"
         return response
 
