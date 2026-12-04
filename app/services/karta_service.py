@@ -345,6 +345,8 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
             "rate": rate,
             "rate_varies": saved_rate is None and len(rates) > 1,
         }
+        if aggregate and not individual:
+            summaries[key]["status"] = aggregate["status"]
     return summaries
 
 async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
