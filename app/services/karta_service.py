@@ -345,14 +345,18 @@ def _technical_litera_summaries(rooms, contour_literas, drawing_areas, by_premis
         complete = (known_area > 0 and all(areas) and len(aggregates) <= 1
                     and not (unmapped_records and unbound_contours))
         aggregate_area = aggregate["area"] if aggregate else None
-        aggregate_conflict = aggregate_area is not None and Decimal(aggregate_area) < db_area
-        if aggregate_conflict:
-            aggregate_area = None
         if saved_area is not None and Decimal(saved_area) < db_area:
             saved_area = None
-        area = saved_area or aggregate_area
+        # A legacy record can refer to the former extent of a litera after its
+        # contour membership expands. It still supplies the contract's area.
+        aggregate_covers_part = aggregate_area is not None and (
+            Decimal(aggregate_area) < db_area or (complete and Decimal(aggregate_area) < known_area)
+        )
+        if aggregate_covers_part and saved_area is not None and Decimal(saved_area) == Decimal(aggregate_area):
+            saved_area = None
+        area = saved_area or (None if aggregate_covers_part else aggregate_area)
         area_uses_drawing = False
-        if complete and ((not uses_drawing and not aggregates) or (area is None and not aggregate_conflict)):
+        if complete and ((not uses_drawing and not aggregates) or area is None):
             area = str(known_area)
             area_uses_drawing = uses_drawing
 
@@ -377,8 +381,9 @@ def _technical_litera_summaries(rooms, contour_literas, drawing_areas, by_premis
                     rate_uses_drawing = area_uses_drawing
             if rate_area is not None and room["rent_fact"] is not None:
                 rated_leases.append((Decimal(rate_area), Decimal(room["rent_fact"]), rate_uses_drawing))
+        rate_area = sum((area for area, _, _ in rated_leases), Decimal(0))
         fact_rate = karta.fact_rate({
-            "fact_area": sum((area for area, _, _ in rated_leases), Decimal(0)),
+            "fact_area": rate_area,
             "rent_fact": sum((rent for _, rent, _ in rated_leases), Decimal(0)),
         })
         rate_records = [aggregate] if aggregate and aggregate["rate"] is not None else individual
@@ -397,8 +402,16 @@ def _technical_litera_summaries(rooms, contour_literas, drawing_areas, by_premis
             "rate_varies": saved_rate is None and len(rates) > 1,
             "rate_partial": (saved_rate is None and len(rates) == 1 and
                              (any(room["rate"] is None for room in rate_records) or
+                              (rate_records is not individual and aggregate_covers_part) or
                               (rate_records is individual and bool(contours[key] - linked)))),
         }
+        summary = summaries[key]
+        if aggregate_covers_part:
+            summary["legacy_area"] = aggregate_area
+        if rate_area > 0 and area is not None and rate_area != Decimal(area):
+            summary["fact_rate_area"] = str(rate_area)
+            if rate_area < Decimal(area) and rent_fact is not None and len(rated_leases) == len(rented):
+                summary["rent_per_total_area"] = str(karta.fact_rate({"fact_area": area, "rent_fact": rent_fact}))
         if complete and area is not None and Decimal(area) != known_area:
             summaries[key]["inventory_area"] = str(known_area)
             summaries[key]["inventory_area_uses_drawing"] = uses_drawing

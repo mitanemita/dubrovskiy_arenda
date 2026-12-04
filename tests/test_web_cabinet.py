@@ -482,6 +482,7 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     assert data["litera_summaries"]["К1"] == {
         "area": "132.85", "known_area": None, "area_uses_drawing": True, "tenants": tenant.name,
         "rent_fact": "3000.00", "fact_rate": "29.93", "fact_rate_partial": False, "fact_rate_uses_drawing": False,
+        "fact_rate_area": "100.25", "rent_per_total_area": "22.58",
         "rate": "200.00", "rate_varies": False, "rate_partial": True,
     }
     rooms = {row["id"]: row for row in data["rooms"]}
@@ -529,8 +530,8 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     aggregate.area = Decimal("115.00")
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
-    assert data["litera_summaries"]["К1"]["area"] is None
-    assert data["litera_summaries"]["К1"]["known_area"] == "132.85"
+    assert data["litera_summaries"]["К1"]["area"] == "132.85"
+    assert data["litera_summaries"]["К1"]["legacy_area"] == "115.00"
     aggregate.area = Decimal("160.00")
     await karta_service.update_litera_parameters(db, owner.id, "К1", {"total_area": "200"})
     await db.commit()
@@ -542,7 +543,7 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
     assert data["litera_summaries"]["К1"]["area"] == "200"
-    assert data["litera_summaries"]["К1"]["fact_rate"] == "24.00"
+    assert data["litera_summaries"]["К1"]["fact_rate"] == "41.74"
     assert data["litera_summaries"]["К1"]["rate"] == "310"
     await karta_service.update_litera_parameters(db, owner.id, "К1", {})
     aggregate.area = Decimal("160.00")
@@ -605,6 +606,44 @@ async def test_moving_a_room_recalculates_both_literas_and_uses_drawing_area_if_
     assert not new["area_uses_drawing"] and not new["fact_rate_uses_drawing"]
 
 
+async def test_expanded_litera_uses_current_contours_instead_of_legacy_contract_area(web_session):
+    from app.db.models import Premises
+    from app.services import karta_service
+
+    db = web_session
+    owner = Landlord(name="Расширенная литера", inn="9254567891", type=OrgType.ooo)
+    db.add(owner)
+    await db.flush()
+    tenant = await directory_service.create_tenant(
+        db, landlord_id=owner.id, name="Арендатор", type=OrgType.ooo, inn="9254567892",
+    )
+    legacy = Premises(landlord_id=owner.id, label="Краснодар И5", litera="И5",
+                      area=Decimal("16.70"), asking_rate=Decimal("800"))
+    db.add(legacy)
+    await db.flush()
+    await directory_service.create_lease(
+        db, tenant_id=tenant.id, premises_id=legacy.id, contract_no="И5",
+        contract_date=date(2025, 1, 1), rent_amount=Decimal("30000"),
+    )
+    await karta_service.update_litera_parameters(db, owner.id, "И5", {"total_area": "16.70"})
+    await karta_service.update_technical_literas(db, owner.id, ["room-113", "room-114"], "И5")
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    summary = data["litera_summaries"]["И5"]
+    assert summary["area"] == "89.5" and summary["area_uses_drawing"]
+    assert summary["legacy_area"] == summary["fact_rate_area"] == "16.70"
+    assert summary["fact_rate"] == "1796.41" and summary["rent_per_total_area"] == "335.20"
+    assert Decimal(summary["rate"]) == Decimal("800") and summary["rate_partial"]
+    assert legacy.map_contour_id is None and legacy.area == Decimal("16.70")
+
+    await karta_service.update_technical_literas(db, owner.id, ["room-113", "room-114"], "И4")
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert data["litera_summaries"]["И5"]["area"] == "16.70"
+    assert "rent_per_total_area" not in data["litera_summaries"]["И5"]
+    assert data["litera_summaries"]["И4"]["area"] == "72.8"
+
+
 def test_map_reconciliation_checks_all_literas_without_splitting_aggregate_records():
     from app.db.models import MapSpace, Premises, PropertySite
     from app.scripts.reconcile_map import build_report
@@ -630,7 +669,10 @@ def test_map_reconciliation_checks_all_literas_without_splitting_aggregate_recor
 
     before = build_report(spaces, rooms, sites, {})
     assert [row["контур"] for row in before["отличия_от_чертежа_для_проверки"]] == ["room-113", "room-114"]
-    assert "room-112" not in before["привязать_контур_к_записи"]
+    assert before["привязать_контур_к_записи"]["room-112"] == 26
+    rooms[1].area = Decimal("22.20")
+    assert "room-112" not in build_report(spaces, rooms, sites, {})["привязать_контур_к_записи"]
+    rooms[1].area = Decimal("16.70")
 
     report = build_report(spaces, rooms, sites, changes)
     assert report["привязать_контур_к_записи"] == {"room-112": 26, "room-126": 29, "room-68": 27}
