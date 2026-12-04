@@ -50,3 +50,17 @@ class SubmissionTest(unittest.TestCase):
         self.assertFalse(submissions.take("other", key))
         self.assertTrue(submissions.take("owner", key))
         self.assertFalse(submissions.take("owner", key))
+
+
+class RevocationTest(unittest.TestCase):
+    def test_key_rotation_revokes_only_the_account_sessions_and_pending_logins(self):
+        auth = Auth()
+        browser = auth.begin(123)
+        code = auth.issue_code(auth.pending(browser).delivery_token, 123)
+        session = auth.finish(browser, code)
+        pending = auth.begin(123)
+        other = auth.begin(456)
+        auth.revoke(123)
+        self.assertIsNone(auth.user(session))
+        self.assertIsNone(auth.pending(pending))
+        self.assertIsNotNone(auth.pending(other))

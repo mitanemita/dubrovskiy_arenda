@@ -101,6 +101,17 @@ class User(TimestampMixin, Base):
     landlord: Mapped[Landlord] = relationship(back_populates="users")
 
 
+class WebAccessKey(Base):
+    """Текущий личный ключ, привязанный к рабочему аккаунту."""
+
+    __tablename__ = "web_access_keys"
+    __table_args__ = (UniqueConstraint("key_digest", name="uq_web_access_keys_digest"),)
+
+    employee_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    key_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+
 # --------------------------------------------------------------------------- #
 #  Помещения, арендаторы, договоры
 # --------------------------------------------------------------------------- #

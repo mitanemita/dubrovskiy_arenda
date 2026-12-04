@@ -36,7 +36,7 @@ def login(error="", *, url=""):
 <a class="button" href="{e(url)}" target="_blank" rel="noopener noreferrer">Получить код</a>
 <form method="post" action="/app/confirm"><label>Одноразовый код<input name="code" inputmode="numeric" pattern="[0-9]{{6}}" autocomplete="one-time-code" required></label><button>Войти</button></form>
 <a href="/app/login">Начать заново</a>""" if url else """
-<p>Введите ID, привязанный к вашему рабочему аккаунту.</p>
-<form method="post" action="/app/login"><label>ID сотрудника<input name="employee_id" inputmode="numeric" pattern="[0-9]{1,19}" required></label>
+<p>Получите личный ключ командой <code>/webkey</code> в службе подтверждения.</p>
+<form method="post" action="/app/login"><label>Ключ доступа<input name="access_key" type="password" maxlength="46" autocomplete="current-password" spellcheck="false" required></label>
 <button>Продолжить</button></form>"""
     return page("Вход", f'<section class="signin panel"><h1>Вход в кабинет</h1>{note}{form}</section>')

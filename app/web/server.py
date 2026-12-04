@@ -12,6 +12,7 @@ from app.db.base import async_session_factory
 from app.services import directory_service, expense_service, karta_service, report_service, task_service
 from app.web import directory as directory_forms, finance as finance_forms, payments, settings, tasks
 from app.web.auth import Auth, CapacityExceeded, COOKIE, Submissions, LOGIN_COOKIE, LOGIN_TTL, SESSION_TTL
+from app.web.keys import digest_key, key_owner
 from app.web.pages import e, login, page
 
 ASSETS = Path(__file__).with_name("assets")
@@ -174,10 +175,14 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
 
     async def login_start(request):
         data = await request.post()
-        raw = str(data.get("employee_id", "")).strip()
-        if not re.fullmatch(r"[0-9]{1,19}", raw) or not 0 < int(raw) < 2**63:
-            return login("Введите числовой ID сотрудника.")
-        token = auth.begin(int(raw))
+        digest = digest_key(str(data.get("access_key", "")).strip())
+        employee_id = None
+        if digest is not None:
+            async with async_session_factory() as db:
+                employee_id = await key_owner(db, digest)
+        if employee_id is None or not await is_allowed(employee_id):
+            return login("Ключ не подходит. Проверьте его или получите новый.")
+        token = auth.begin(employee_id, digest)
         response = login_state(token)
         response.set_cookie(LOGIN_COOKIE, token, max_age=LOGIN_TTL, secure=secure, httponly=True, samesite="Strict", path="/app/")
         return response
@@ -191,6 +196,10 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         code = str(data.get("code", "")).strip()
         if not re.fullmatch(r"[0-9]{6}", code) or not await is_allowed(pending.employee_id):
             return login_state(token, "Проверьте одноразовый код.")
+        async with async_session_factory() as db:
+            owner = await key_owner(db, pending.key_digest) if pending.key_digest is not None else None
+        if owner != pending.employee_id:
+            return login("Ключ изменился. Начните вход с новым ключом.")
         session = auth.finish(token, code)
         if session is None:
             if pending.attempts >= 5:

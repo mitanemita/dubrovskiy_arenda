@@ -15,7 +15,8 @@ from app.db.enums import ExpenseCategory, OrgType
 from app.db.models import Adjustment, Charge, Expense, Landlord, Payment
 from app.services import directory_service
 from app.web import server
-from app.web.auth import Auth, COOKIE
+from app.web.auth import Auth, COOKIE, LOGIN_COOKIE
+from app.web.keys import issue_key
 
 
 @pytest_asyncio.fixture
@@ -66,14 +67,37 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
 
     monkeypatch.setattr(server, "async_session_factory", factory)
     auth = Auth()
-    browser = auth.begin(123)
-    credential = auth.finish(browser, auth.issue_code(auth.pending(browser).delivery_token, 123))
+    old_key = await issue_key(session, 123)
+    await session.commit()
     app = web.Application()
     server.mount(app, auth, "http://localhost", is_allowed=allow, landlord_id=landlord_id,
                  operator_id=operator_id, is_admin=non_admin, delivery_url=lambda token: "/")
-    headers = {"Cookie": f"{COOKIE}={credential}", "Origin": "http://localhost"}
+    headers = {"Origin": "http://localhost"}
     path = f"/app/finance/contracts/{lease.id}"
     async with TestClient(TestServer(app)) as client:
+        rejected = await client.post("/app/login", headers=headers, data={"access_key": "123"})
+        assert LOGIN_COOKIE not in rejected.cookies
+        started = await client.post("/app/login", headers=headers, data={"access_key": old_key})
+        old_browser = started.cookies[LOGIN_COOKIE].value
+        delivery = auth.pending(old_browser).delivery_token
+        assert auth.issue_code(delivery, 456) is None
+        old_code = auth.issue_code(delivery, 123)
+
+        key = await issue_key(session, 123)
+        await session.commit()
+        stale = await client.post("/app/confirm", headers={**headers, "Cookie": f"{LOGIN_COOKIE}={old_browser}"},
+                                  data={"code": old_code}, allow_redirects=False)
+        assert COOKIE not in stale.cookies
+        rejected = await client.post("/app/login", headers=headers, data={"access_key": old_key})
+        assert LOGIN_COOKIE not in rejected.cookies
+        started = await client.post("/app/login", headers=headers, data={"access_key": key})
+        browser = started.cookies[LOGIN_COOKIE].value
+        code = auth.issue_code(auth.pending(browser).delivery_token, 123)
+        signed_in = await client.post("/app/confirm", headers={**headers, "Cookie": f"{LOGIN_COOKIE}={browser}"},
+                                      data={"code": code}, allow_redirects=False)
+        assert signed_in.status == 303
+        credential = signed_in.cookies[COOKIE].value
+        headers["Cookie"] = f"{COOKIE}={credential}"
         for route in ["/app/directory", "/app/directory/premises/new", "/app/settings", "/app/finance"]:
             response = await client.get(route, headers=headers)
             assert response.status == 200, route

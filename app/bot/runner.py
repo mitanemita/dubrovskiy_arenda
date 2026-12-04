@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from aiogram import BaseMiddleware, Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.filters.command import CommandObject
 from aiogram.types import Message
 from aiogram.fsm.context import FSMContext
@@ -30,6 +30,7 @@ from app.utils.logger import logger
 from app.version import version_line
 from app.services.karta_link import base_url
 from app.web.auth import Auth
+from app.web.keys import issue_key
 from app.web.server import mount
 
 # Интервал проверки очереди TG-уведомлений, сек
@@ -118,6 +119,23 @@ async def run() -> None:
                   operator_id=operator_id, is_admin=_is_admin,
                   delivery_url=delivery_url)
             web_router = Router()
+            key_lock = asyncio.Lock()
+
+            @web_router.message(Command("webkey"), F.chat.type == "private")
+            async def create_web_key(message: Message) -> None:
+                if message.from_user is None:
+                    return
+                employee_id = message.from_user.id
+                async with key_lock:
+                    async with async_session_factory() as session:
+                        key = await issue_key(session, employee_id)
+                        await message.answer(
+                            f"Личный ключ для входа в кабинет: <code>{key}</code>\n"
+                            "Скопируйте его в поле «Ключ доступа». Предыдущий ключ и сеансы будут отключены. "
+                            "Храните ключ в секрете."
+                        )
+                        await session.commit()
+                    auth.revoke(employee_id)
 
             @web_router.message(CommandStart(deep_link=True, magic=F.args.regexp(r"^web_[A-Za-z0-9_-]{32}$")), F.chat.type == "private")
             async def web_login(message: Message, command: CommandObject) -> None:
