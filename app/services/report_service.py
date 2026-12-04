@@ -118,7 +118,7 @@ async def monthly_summary(session: AsyncSession, landlord_id: int, period: date)
         "standalone_income": Decimal(str(standalone)),
         "expense": Decimal(str(expense)),
         "electricity": Decimal(str(elec)),
-        "debtors": status["unpaid"],
+        "debtors": sum(row["debt"] > 0 for row in status["rows"]),
         "total_debt": status["total_debt"],
         "leases": status["total"],
     }

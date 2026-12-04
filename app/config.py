@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     # Внешний адрес, по которому доступен бот, напр. https://karta.example.ru или
     # http://1.2.3.4:8080. https -> Mini App внутри Telegram; http -> обычная ссылка.
     # Пусто -> веб-страница не запускается, карта приходит HTML-файлом (как раньше).
+    web_enabled: bool = Field(default=False, alias="WEB_ENABLED")
     public_base_url: str = Field(default="", alias="PUBLIC_BASE_URL")
     karta_port: int = Field(default=8080, alias="KARTA_PORT")  # порт внутри контейнера
     karta_link_days: int = Field(default=30, alias="KARTA_LINK_DAYS")

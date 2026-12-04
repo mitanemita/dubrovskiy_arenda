@@ -16,7 +16,7 @@ die() { printf '\n\033[31m❌ %s\033[0m\n' "$*" >&2; exit 1; }
 
 command -v docker >/dev/null || die "Docker не установлен."
 docker info >/dev/null 2>&1 || die "Docker не запущен (на Mac: open -a Docker, подождать и повторить)."
-[ -f .env ] || die "Нет файла .env (скопируйте: cp .env.example .env и заполните)."
+[ -f .env ] || die "Нет файла .env. Восстановите настройки окружения на сервере."
 
 say "Скачиваю обновления с GitHub (ветка $BRANCH)"
 git fetch origin --prune

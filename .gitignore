@@ -1,7 +1,7 @@
 # Секреты и окружение
 .env
 *.env
-!.env.example
+.env.*
 
 # Python
 __pycache__/

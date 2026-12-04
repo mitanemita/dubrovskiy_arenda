@@ -43,12 +43,12 @@ def build_app() -> web.Application:
     return app
 
 
-async def start() -> web.AppRunner | None:
+async def start(app: web.Application | None = None) -> web.AppRunner | None:
     """Запускает сервер, если включён. Ошибки не роняют бота (карта уйдёт файлом)."""
     if karta_link.base_url() is None:
         return None
     try:
-        runner = web.AppRunner(build_app(), access_log=None)
+        runner = web.AppRunner(app if app is not None else build_app(), access_log=None)
         await runner.setup()
         port = get_settings().karta_port
         await web.TCPSite(runner, "0.0.0.0", port).start()

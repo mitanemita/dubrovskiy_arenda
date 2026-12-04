@@ -59,7 +59,7 @@ async def create_rent_charge(session: AsyncSession, lease: Lease, period: date) 
     return charge
 
 
-async def _electricity_total(session: AsyncSession, lease: Lease, period: date) -> Decimal | None:
+async def electricity_total(session: AsyncSession, lease: Lease, period: date) -> Decimal | None:
     """Стоимость электроэнергии по показаниям всех счётчиков помещения за период.
 
     None — если за период нет ни одного показания.
@@ -113,7 +113,7 @@ async def create_electricity_charge(session: AsyncSession, lease: Lease, period:
     if existing:
         return existing
 
-    total = await _electricity_total(session, lease, period)
+    total = await electricity_total(session, lease, period)
     if total is None or total <= 0:
         return None
 
@@ -147,7 +147,7 @@ async def sync_electricity_charges(
         if charge is None:
             charge = await create_electricity_charge(session, lease, period)
         else:
-            total = await _electricity_total(session, lease, period)
+            total = await electricity_total(session, lease, period)
             if total is not None and total != charge.amount:
                 charge.amount = total
                 charge.status = charge_status(
@@ -214,6 +214,9 @@ async def upsert_penalty_charge(
         session.add(charge)
     else:
         # Пересчёт: пеня не может стать меньше уже оплаченной части
-        charge.amount = amount
+        charge.amount = max(amount, charge.paid_amount)
+        charge.status = charge_status(
+            charge.amount, charge.paid_amount, charge.due_date, today, already_sent=True
+        )
         charge.description = f"Пеня за просрочку ({days} дн.) за {period.strftime('%m.%Y')}"
     return charge
