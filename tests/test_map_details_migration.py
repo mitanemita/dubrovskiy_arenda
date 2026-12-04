@@ -1,4 +1,5 @@
 """Новые сведения карты не изменяют существующие данные."""
+import json
 import os
 import sqlite3
 import subprocess
@@ -30,6 +31,13 @@ def test_map_details_migration_keeps_existing_records(tmp_path):
         columns = {t: ", ".join(column[1] for column in conn.execute(f"PRAGMA table_info({t})"))
                    for t in tables}
         before = {t: conn.execute(f"SELECT {columns[t]} FROM {t}").fetchall() for t in tables}
+    migrate("upgrade", "0016")
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO map_literas (landlord_id,key,name,parameters) VALUES (1,'Д','Д',?)",
+                     (json.dumps({"total_area": "200", "state": "Сохранённое"}),))
+        conn.execute("INSERT INTO map_spaces (landlord_id,contour_id,litera_key,drawing) VALUES (1,'room-1','Д',?)",
+                     (json.dumps({"id": "room-1", "shape": {"points": "0,0 1,0 0,1"},
+                                  "drawingArea": "150", "drawingLitera": "А", "drawingEstimated": True}),))
     migrate("upgrade", "head")
     with sqlite3.connect(db) as conn:
         for table in tables:
@@ -38,6 +46,12 @@ def test_map_details_migration_keeps_existing_records(tmp_path):
         assert conn.execute(
             "SELECT asking_rate,readiness,map_contour_id,map_details FROM premises"
         ).fetchall() == [(None, None, None, None)]
+        drawing, litera = conn.execute("SELECT drawing,litera_key FROM map_spaces").fetchone()
+        assert litera == "Д"
+        assert json.loads(drawing) == {"id": "room-1", "shape": {"points": "0,0 1,0 0,1"}}
+        assert json.loads(conn.execute("SELECT parameters FROM map_literas").fetchone()[0]) == {
+            "total_area": "200", "state": "Сохранённое",
+        }
     migrate("downgrade", "0009")
     with sqlite3.connect(db) as conn:
         assert {t: conn.execute(f"SELECT * FROM {t}").fetchall() for t in tables} == before

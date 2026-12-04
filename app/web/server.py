@@ -216,7 +216,7 @@ async def map_litera(request):
             continue
         contour_id = contour["id"]
         room = bound.get(contour_id)
-        litera = room["litera"] if room else data["overrides"].get(contour_id, contour["drawingLitera"])
+        litera = room["litera"] if room else data["overrides"].get(contour_id)
         if not litera:
             continue
         key = karta_service._key(litera)
@@ -226,9 +226,6 @@ async def map_litera(request):
             shown.add(room["id"])
         if room and room["area"] is not None:
             label += f" · {room['area'].replace('.', ',')} м²"
-        elif (drawing_area := contour.get("drawingArea")) is not None:
-            source = "оценка по чертежу" if contour.get("drawingEstimated") else "по чертежу"
-            label += f" · {drawing_area.replace('.', ',')} м² ({source})"
         if not room:
             label += " (без записи БД)"
         members[key].append(label)
@@ -243,32 +240,13 @@ async def map_litera(request):
     for key, name in sorted(names.items(), key=lambda item: alphabetical(item[1])):
         summary = summaries.get(key, {})
         area = summary.get("area")
-        known_area = summary.get("known_area")
         area_text = f"{area.replace('.', ',')} м²" if area is not None else "Не указана"
-        if area is None and known_area is not None:
-            area_text = f"{known_area.replace('.', ',')} м² (известная часть)"
-        if summary.get("area_uses_drawing"):
-            area_text += " · включает площади по чертежу"
-        if (inventory_area := summary.get("inventory_area")) is not None:
-            source = "с учётом чертежа" if summary["inventory_area_uses_drawing"] else "по составу помещений"
-            area_text += f" · {inventory_area.replace('.', ',')} м² ({source})"
-        total_rate = summary.get("rent_per_total_area")
-        fact_rate = total_rate or summary.get("fact_rate")
+        fact_rate = summary.get("fact_rate")
         fact_rate_text = f"{fact_rate.replace('.', ',')} ₽/м²" if fact_rate is not None else "Не указана"
-        if summary.get("area_uses_drawing" if total_rate is not None else "fact_rate_uses_drawing"):
-            fact_rate_text += " · включает площадь по чертежу"
-        if total_rate is not None:
-            fact_rate_text += " · на всю литеру"
-        elif summary.get("fact_rate_partial"):
-            fact_rate_text += " · по части помещений"
-        if total_rate is None and (rate_area := summary.get("fact_rate_area")) is not None:
-            fact_rate_text += f" · на {rate_area.replace('.', ',')} м²"
         rate = summary.get("rate")
         rate_text = f"{rate.replace('.', ',')} ₽/м²" if rate is not None else "Не указана"
         if summary.get("rate_varies"):
             rate_text = "Разные ставки"
-        elif summary.get("rate_partial"):
-            rate_text += " (указана не для всех помещений)"
         state = profiles.get(key, {}).get("parameters", {}).get("state")
         rooms = " • ".join(sorted(members[key], key=alphabetical))
         rows.append((name, state or "Не указано", area_text, fact_rate_text, rate_text, rooms or "Нет помещений"))
