@@ -163,10 +163,15 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         assert premises.litera == "К3"
         assert len(data["geometry"]) == 156
         saved_profile = await client.post("/app/map/litera", headers=headers, allow_redirects=False,
-                                          data={"litera":"К9", "state":"Новый ремонт", "note":"Проверено"})
+                                          data={"litera":"К9", "state":"Новый ремонт", "note":"Проверено",
+                                                "total_area":"350,50", "asking_rate":"0"})
         assert saved_profile.status == 303
         data = await server.karta_service.technical_map_data(session, owner_id)
-        assert data["litera_profiles"]["К9"]["parameters"] == {"state":"Новый ремонт", "note":"Проверено"}
+        assert data["litera_profiles"]["К9"]["parameters"] == {
+            "state":"Новый ремонт", "note":"Проверено", "total_area":"350.50", "asking_rate":"0",
+        }
+        assert data["litera_summaries"]["К9"]["area"] == "350.50"
+        assert data["litera_summaries"]["К9"]["rate"] == "0"
         foreign = await client.get(f"/app/finance/correct/expense/{foreign_id}", headers=headers)
         assert foreign.status == 404
         response = await client.get(f"{path}?month=2025-01", headers=headers)
@@ -327,6 +332,8 @@ async def test_technical_catalogue_initializes_once_and_preserves_existing_rooms
     report = await technical_seed.import_once(db, fresh.id)
     await db.commit()
     assert report == {"created": 144, "matched": 0, "deferred": []}
+    data = await server.karta_service.technical_map_data(db, fresh.id)
+    assert all(room["area"] is None for room in data["rooms"])
 
 
 async def test_repair_legacy_map_bindings_checks_all_literas(web_session):
@@ -390,6 +397,11 @@ async def test_repair_legacy_map_bindings_checks_all_literas(web_session):
     assert a_data["area"] == "284.60" and a_data["tenants"] == "Арендатор А"
     assert a_data["rent_fact"] == "120000.00" and a_data["fact_rate"] == "421.64" and a_data["rate"] == "400.00"
     assert lease.premises_id == a.id
+    a.area = None
+    await server.karta_service.update_litera_parameters(db, owner.id, "А", {"total_area": "284.60"})
+    await db.commit()
+    data = await server.karta_service.technical_map_data(db, owner.id)
+    assert data["litera_summaries"]["А"]["fact_rate"] == "421.64"
 
     a.map_contour_id = None
     await db.commit()
@@ -425,14 +437,23 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     data = await karta_service.technical_map_data(db, owner.id)
     assert data["litera_profiles"]["К1"]["parameters"] == {"state": "Ремонт всего здания", "comm": "Вода"}
     assert data["litera_summaries"]["К1"] == {
-        "area": "120.75", "area_complete": False, "tenants": tenant.name,
-        "rent_fact": "3000.00", "fact_rate": "29.93",
+        "area": None, "known_area": "120.75", "tenants": tenant.name,
+        "rent_fact": "3000.00", "fact_rate": "29.93", "fact_rate_partial": False,
         "rate": "200.00", "rate_varies": False, "rate_partial": True,
     }
     rooms = {row["id"]: row for row in data["rooms"]}
     assert rooms[first.id]["map_reference"] == {"state": "Описание комнаты"}
     assert rooms[first.id]["area"] == "100.25" and rooms[second.id]["area"] == "20.50"
     assert rooms[second.id]["fact_rate"] is None and rooms[second.id]["rate"] is None
+    await directory_service.create_lease(
+        db, tenant_id=tenant.id, premises_id=third.id, contract_no="К1-3",
+        contract_date=date(2025, 1, 1), rent_amount=Decimal("1000"),
+    )
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert data["litera_summaries"]["К1"]["rent_fact"] == "4000.00"
+    assert data["litera_summaries"]["К1"]["fact_rate"] == "29.93"
+    assert data["litera_summaries"]["К1"]["fact_rate_partial"]
 
     aggregate = Premises(landlord_id=owner.id, label="Краснодар К1", litera="К1",
                          area=Decimal("160.00"), asking_rate=Decimal("250.00"), map_details={"state": "Старое описание"})
@@ -447,8 +468,8 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
     assert data["litera_summaries"]["К1"] == {
-        "area": "160.00", "area_complete": True, "tenants": tenant.name,
-        "rent_fact": "4800.00", "fact_rate": "30.00",
+        "area": "160.00", "known_area": None, "tenants": tenant.name,
+        "rent_fact": "4800.00", "fact_rate": "30.00", "fact_rate_partial": False,
         "rate": "250.00", "rate_varies": False, "rate_partial": False,
     }
     assert next(row for row in data["rooms"] if row["id"] == aggregate.id)["litera_record"]
@@ -457,8 +478,15 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     aggregate.area = Decimal("115.00")
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
-    assert data["litera_summaries"]["К1"]["area"] == "120.75"
-    assert not data["litera_summaries"]["К1"]["area_complete"]
+    assert data["litera_summaries"]["К1"]["area"] is None
+    assert data["litera_summaries"]["К1"]["known_area"] == "120.75"
+    await karta_service.update_litera_parameters(db, owner.id, "К1", {"total_area": "200", "asking_rate": "310"})
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert data["litera_summaries"]["К1"]["area"] == "200"
+    assert data["litera_summaries"]["К1"]["fact_rate"] == "24.00"
+    assert data["litera_summaries"]["К1"]["rate"] == "310"
+    await karta_service.update_litera_parameters(db, owner.id, "К1", {})
     aggregate.area = Decimal("160.00")
     await db.flush()
     await karta_service.update_technical_literas(db, owner.id, ["room-61"], "К11")
