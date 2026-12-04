@@ -327,3 +327,71 @@ async def test_technical_catalogue_initializes_once_and_preserves_existing_rooms
     report = await technical_seed.import_once(db, fresh.id)
     await db.commit()
     assert report == {"created": 144, "matched": 0, "deferred": []}
+
+
+async def test_repair_legacy_map_bindings_checks_all_literas(web_session):
+    from collections import Counter
+
+    from app.db.models import PropertySite
+    from app.services import technical_seed
+
+    db = web_session
+    owner = Landlord(name="Старая база", inn="7234567890", type=OrgType.ooo)
+    db.add(owner)
+    await db.flush()
+    site = PropertySite(landlord_id=owner.id, name="Краснодар", template_key="krasnodar")
+    other_site = PropertySite(landlord_id=owner.id, name="Другая площадка")
+    db.add_all([site, other_site])
+    await db.flush()
+
+    catalogue = technical_seed.catalogue()
+    counts = Counter(entry["litera"] for entry in catalogue.values())
+    singles = {}
+    for contour, entry in catalogue.items():
+        litera = entry["litera"]
+        if litera and counts[litera] == 1:
+            singles[contour] = await directory_service.create_premises(
+                db, landlord_id=owner.id, label=f"Краснодар {litera}", litera=litera, area=Decimal("248.50"),
+            )
+    a = singles["room-126"]
+    a.area, a.asking_rate = Decimal("284.60"), Decimal("400.00")
+    i5 = singles["room-112"]
+    i5.area = Decimal("16.70")
+    aggregate, numbered, duplicate, duplicate2, foreign = [
+        await directory_service.create_premises(db, landlord_id=owner.id, label=label, litera=litera)
+        for label, litera in [
+            ("Краснодар И8", "И8"), ("Краснодар, К3 №2", "К3"),
+            ("Краснодар Л.2", "Л"), ("Краснодар, Л №2", "Л"), ("Краснодар А", "А"),
+        ]
+    ]
+    foreign.site_id = other_site.id
+    tenant = await directory_service.create_tenant(
+        db, landlord_id=owner.id, name="Арендатор А", type=OrgType.ooo, inn="7254567890",
+    )
+    await db.flush()
+    lease = await directory_service.create_lease(
+        db, tenant_id=tenant.id, premises_id=a.id, contract_no="А-1",
+        contract_date=date(2025, 1, 1), rent_amount=Decimal("120000"),
+    )
+    await technical_seed.import_once(db, owner.id)
+    await server.karta_service.initialize_map_registry(db, owner.id)
+
+    report = await technical_seed.repair_bindings_once(db, owner.id)
+    await db.commit()
+    assert report["matched"] == len(singles) + 1
+    assert all(room.map_contour_id == contour for contour, room in singles.items())
+    assert numbered.map_contour_id == "room-68"
+    assert {row["id"] for row in report["unmatched"]} == {aggregate.id, duplicate.id, duplicate2.id}
+    assert all(room.map_contour_id is None for room in (aggregate, duplicate, duplicate2, foreign))
+    data = await server.karta_service.technical_map_data(db, owner.id)
+    by_contour = {row["contour_id"]: row for row in data["rooms"]}
+    assert by_contour["room-112"]["area"] == "16.70"
+    a_data = by_contour["room-126"]
+    assert a_data["area"] == "284.60" and a_data["tenants"] == "Арендатор А"
+    assert a_data["rent_fact"] == "120000.00" and a_data["fact_rate"] == "421.64" and a_data["rate"] == "400.00"
+    assert lease.premises_id == a.id
+
+    a.map_contour_id = None
+    await db.commit()
+    assert await technical_seed.repair_bindings_once(db, owner.id) is None
+    assert a.map_contour_id is None

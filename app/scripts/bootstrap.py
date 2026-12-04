@@ -44,6 +44,11 @@ async def bootstrap() -> None:
                         map_import["created"], map_import["matched"], len(map_import["deferred"]))
 
         await karta_service.initialize_map_registry(session, landlord.id)
+        bindings_repair = await technical_seed.repair_bindings_once(session, landlord.id)
+        if bindings_repair is not None:
+            logger.info("Сверка карты: привязано %s, записей без контура %s, контуров без записи %s",
+                        bindings_repair["matched"], len(bindings_repair["unmatched"]),
+                        len(bindings_repair["unmatched_contours"]))
         await settings_service.ensure_defaults(session, landlord.id)
 
         for tg_id in settings.admin_ids:
