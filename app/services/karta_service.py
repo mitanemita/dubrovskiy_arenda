@@ -317,6 +317,9 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
     for room in premises:
         leases = by_premises.get(room.id, [])
         rents = [rent for _, rent in leases]
+        rent_fact = sum(rents, Decimal(0)) if rents and all(rent is not None for rent in rents) else None
+        area = room.area if room.area is not None and room.area > 0 else None
+        fact_rate = karta.fact_rate({"fact_area": area, "rent_fact": rent_fact})
         status = premises_status(room, bool(leases))
         fallback = room_bindings.get(str(room.id))
         data["rooms"].append({
@@ -327,11 +330,12 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
             "address": room.address,
             "occupied": room.is_occupied or bool(leases),
             "site_unassigned": room.site_id is None,
-            "area": str(room.area) if room.area is not None and room.area > 0 else None,
+            "area": str(area) if area is not None else None,
             "readiness": room.readiness,
             "status": status,
             "tenants": ", ".join(dict.fromkeys(tenant for tenant, _ in leases)) or None,
-            "rent_fact": str(sum(rents, Decimal(0))) if rents and all(rent is not None for rent in rents) else None,
+            "rent_fact": str(rent_fact) if rent_fact is not None else None,
+            "fact_rate": str(fact_rate) if fact_rate is not None else None,
             "rate": str(room.asking_rate) if room.asking_rate is not None else None,
             "map_reference": room.map_details,
         })
