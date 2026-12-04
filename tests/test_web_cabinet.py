@@ -333,7 +333,7 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     assert data["litera_profiles"]["К1"]["parameters"] == {"state": "Ремонт всего здания", "comm": "Вода"}
     assert data["litera_summaries"]["К1"] == {
         "area": None, "known_area": "120.75", "tenants": tenant.name, "rent_fact": "3000.00",
-        "fact_rate": None, "rate": None, "rate_varies": False,
+        "fact_rate": None, "rate": None, "rate_varies": False, "status": "partial",
     }
     rooms = {row["id"]: row for row in data["rooms"]}
     assert rooms[first.id]["map_reference"] == {"state": "Описание комнаты"}
@@ -362,7 +362,7 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     data = await karta_service.technical_map_data(db, owner.id)
     assert data["litera_summaries"]["К1"] == {
         "area": "160.00", "known_area": None, "tenants": tenant.name, "rent_fact": "4800.00",
-        "fact_rate": "30.00", "rate": "250.00", "rate_varies": False,
+        "fact_rate": "30.00", "rate": "250.00", "rate_varies": False, "status": "partial",
     }
     assert next(row for row in data["rooms"] if row["id"] == aggregate.id)["litera_record"]
     assert data["litera_profiles"]["К1"]["parameters"]["state"] == "Ремонт всего здания"
@@ -487,10 +487,18 @@ async def test_whole_litera_lease_colors_its_rooms_and_rent_is_counted_once(web_
         assert row["status"] == "busy" and row["tenants"] == tenant.name and row["rent_fact"] is None
     occupants = await directory_service.active_occupants(db, owner.id)
     assert all(occupants.get(room.id) == [tenant.name] for room in rooms)
-    lease.status = LeaseStatus.ended
+    await karta_service.update_technical_literas(db, owner.id, ["room-123"], "Е3")
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
-    assert {row["status"] for row in data["rooms"] if row["contour_id"]} == {"free"}
+    by_contour = {row["contour_id"]: row for row in data["rooms"] if row["contour_id"]}
+    assert by_contour["room-122"]["status"] == "busy"
+    assert by_contour["room-123"]["status"] == "free"
+    assert by_contour["room-123"]["tenants"] is None
+    lease.status = LeaseStatus.ended
+    rooms[1].is_occupied = True
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert {row["status"] for row in data["rooms"] if row["contour_id"]} == {"free", "occupied"}
 
 
 def test_map_reconciliation_checks_all_literas_without_splitting_aggregate_records():

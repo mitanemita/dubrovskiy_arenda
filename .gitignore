@@ -12,6 +12,7 @@ venv/
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
+pytest-of-*/
 
 # Временные БД и резервные копии (содержат данные арендаторов)
 data/

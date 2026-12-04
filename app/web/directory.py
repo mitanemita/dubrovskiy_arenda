@@ -80,6 +80,8 @@ async def edit(request):
                 site = await db.get(PropertySite, obj.site_id)
                 current["site"] = site.name if site else ""
             fields_html = text_fields(fields, current)
+            if obj and obj.area_estimated:
+                fields_html += '<p class="metadata">≈ Площадь указана приблизительно</p>'
             fields_html += select_field("readiness", "Готовность", {"": "Не указана", **service.READINESS_LABELS},
                                         (obj.readiness or "") if obj else "ready", required=False)
             taken_contours = set(await db.scalars(select(Premises.map_contour_id).where(

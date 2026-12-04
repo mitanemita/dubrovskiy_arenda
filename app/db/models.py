@@ -22,6 +22,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -155,6 +156,7 @@ class Premises(TimestampMixin, Base):
     site_id: Mapped[int | None] = mapped_column(ForeignKey("property_sites.id", ondelete="SET NULL"))
     address: Mapped[str | None] = mapped_column(Text)          # товарный адрес
     area: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))  # м²
+    area_estimated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     asking_rate: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # предполагаемая ставка, ₽/м²
     readiness: Mapped[str | None] = mapped_column(String(16))  # готовность/тип; None — не указана
     # Занятость объекта, ведётся вручную и не зависит от наличия арендатора/договора.

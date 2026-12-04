@@ -196,22 +196,9 @@ docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"' < back
 
 ## 8. Карта базы
 
-В боте: `/menu` → **💼 Учёт и финансы** → **🗺 Карта базы**.
+Откройте раздел **Карта** в веб-кабинете запущенного приложения. Площади и готовность редактируются в карточке помещения.
 
-Открыть файл карты-шаблона на Маке:
-```bash
-open app/karta/Karta-krasnodar.html
-```
-
-Показать данные литеры (например, К5):
-```bash
-python3.11 app/karta/karta.py show app/karta/Karta-krasnodar.html К5
-```
-
-Проверить, что цвета всех литер соответствуют данным:
-```bash
-python3.11 app/karta/karta.py check app/karta/Karta-krasnodar.html
-```
+В Telegram карта доступна через **Учёт и финансы → Карта базы**.
 
 ---
 
