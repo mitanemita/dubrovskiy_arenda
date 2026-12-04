@@ -46,6 +46,7 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
     premises = await directory_service.create_premises(
         session, landlord_id=owner.id, label="Склад", litera="К3", area=Decimal("444.00"),
     )
+    premises.asking_rate = Decimal("700.00")
     tenant = await directory_service.create_tenant(session, landlord_id=owner.id, name="Арендатор",
                                                   type=OrgType.ooo, inn="3456789012")
     await session.flush()
@@ -139,6 +140,7 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         data = json.loads(html[block.end(1):block.start(2)])
         assert any(row["litera"] == "К3" and row["tenants"] == "Арендатор" and
                    row["area"] == "444.00" and row["rent_fact"] == "1000.00" and
+                   row["fact_rate"] == "2.25" and row["rate"] == "700.00" and
                    row["site_unassigned"] for row in data["rooms"])
         settings = await client.get("/app/map/settings", headers=headers, allow_redirects=False)
         assert settings.status == 303
