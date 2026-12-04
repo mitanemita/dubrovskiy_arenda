@@ -177,10 +177,18 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         litera_page = await litera_response.text()
         k9_row = re.search(r'<tr>(?:(?!</tr>).)*>К9</td>(.*?)</tr>', litera_page).group(1)
         assert "Новый ремонт" in k9_row and "0 ₽/м²" in k9_row
-        assert "К3 №1 · 1 этаж (без записи БД)" in k9_row
+        assert "№1 · 1 этаж · 57 м² (по чертежу) (без записи БД)" in k9_row
         k3_row = re.search(r'<tr>(?:(?!</tr>).)*>К3</td>(.*?)</tr>', litera_page).group(1)
         assert "700,00 ₽/м²" in k3_row and "Склад (без контура)" in k3_row
         assert 'name="asking_rate" inputmode="decimal" maxlength="13" value="" placeholder="700.00"' in litera_page
+        removed = await client.post("/app/map/settings", headers=json_headers,
+                                    data={"action": "clear", "litera": "К9", "contour": "room-67"})
+        assert removed.status == 200
+        data = await server.karta_service.technical_map_data(session, owner_id)
+        assert data["overrides"]["room-67"] is None
+        after_clear = await (await client.get("/app/map/litera", headers=headers)).text()
+        k9_row = re.search(r'<tr>(?:(?!</tr>).)*>К9</td>(.*?)</tr>', after_clear).group(1)
+        assert "Нет помещений" in k9_row
         foreign = await client.get(f"/app/finance/correct/expense/{foreign_id}", headers=headers)
         assert foreign.status == 404
         response = await client.get(f"{path}?month=2025-01", headers=headers)
@@ -325,6 +333,18 @@ async def test_technical_catalogue_initializes_once_and_preserves_existing_rooms
     data = await server.karta_service.technical_map_data(db, owner.id)
     assert next(row for row in data["geometry"] if row["id"] == "room-61")["shape"]["center"] == [123, 456]
     assert matched.litera == "К9"
+    matched.litera = "К1"
+    await db.commit()
+    data = await server.karta_service.technical_map_data(db, owner.id)
+    assert next(row for row in data["rooms"] if row["id"] == matched.id)["litera"] == "К9"
+    await server.karta_service.update_technical_literas(db, owner.id, ["room-61"], None)
+    await db.commit()
+    data = await server.karta_service.technical_map_data(db, owner.id)
+    assert data["overrides"]["room-61"] is None and matched.litera is None
+    assert next(row for row in data["rooms"] if row["id"] == matched.id)["litera"] is None
+    await directory_service.update_premises_field(db, matched.id, "litera", "К9")
+    await db.commit()
+    assert space.litera_key == "К9"
     matched.area = Decimal("123.45")
     await db.commit()
     await server.karta_service.initialize_map_registry(db, owner.id)

@@ -242,6 +242,10 @@ async def create_lease(
         premises.is_occupied = True
         if litera:
             premises.litera = litera
+            if premises.map_contour_id:
+                from app.services.karta_service import sync_directory_room
+
+                await sync_directory_room(session, premises)
     return lease
 
 
@@ -382,7 +386,9 @@ async def update_tenant_field(session: AsyncSession, tenant_id: int, field: str,
     return tenant
 
 
-async def update_premises_field(session: AsyncSession, premises_id: int, field: str, value: str) -> Premises:
+async def update_premises_field(
+    session: AsyncSession, premises_id: int, field: str, value: str, *, sync_map: bool = True,
+) -> Premises:
     if field not in PREMISES_FIELDS:
         raise ValueError(f"Недопустимое поле: {field}")
     value = value.strip()
@@ -395,6 +401,10 @@ async def update_premises_field(session: AsyncSession, premises_id: int, field: 
         premises.label = value
     elif field == "litera":
         premises.litera = normalize_litera(value)
+        if sync_map and premises.map_contour_id:
+            from app.services.karta_service import sync_directory_room
+
+            await sync_directory_room(session, premises)
     elif field == "site":
         name = " ".join(value.split())
         if len(name) > 120:
