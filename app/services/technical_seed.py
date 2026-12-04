@@ -1,5 +1,6 @@
 """One-time import of the surveyed Krasnodar premises."""
 from collections import Counter, defaultdict
+from decimal import Decimal
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ from app.services import karta_service, settings_service
 
 IMPORT_KEY = karta_service.TECHNICAL_IMPORT_KEY
 BINDINGS_REPAIR_KEY = "technical_map_bindings_repair_v1"
+EXPANDED_BINDINGS_REPAIR_KEY = "technical_map_expanded_bindings_repair_v1"
 FLOOR_SUFFIX = re.compile(r"\s*·\s*([12])\s+этаж\s*$", re.I)
 
 
@@ -30,6 +32,29 @@ def _room_code(label: str) -> str:
     # Only explicit drawing codes, e.g. К3.2 and К3 №2, qualify.
     match = re.fullmatch(r"\s*([A-ZА-ЯЁ]+[0-9]*)\s*[.№]\s*([0-9]{1,6})\s*", label, re.I)
     return karta_service._key(match[1]) + "." + str(int(match[2])) if match else ""
+
+
+def original_contour_for_expanded_litera(room: Premises, current_contours) -> str | None:
+    """Match a legacy record to the single original room of its current litera."""
+    litera = karta_service._key(room.litera)
+    if not litera or room.area is None or len(current_contours) < 2:
+        return None
+    name = karta_service.KRASNODAR_PREFIX.sub("", room.label.strip(), count=1)
+    floor = FLOOR_SUFFIX.search(name)
+    name = name[:floor.start()] if floor else name
+    if karta_service._key(re.sub(r"^литера\s+", "", name, flags=re.I)) != litera:
+        return None
+    _, drawing, _ = karta_service._technical_template()
+    original = [contour for contour in drawing.values()
+                if karta_service._key(contour.get("drawingLitera")) == litera]
+    if len(original) != 1:
+        return None
+    contour = original[0]
+    area = contour.get("drawingArea")
+    if (contour["id"] not in current_contours or contour.get("drawingEstimated") or area is None
+            or Decimal(area) != room.area or (floor and contour["floor"] != int(floor[1]))):
+        return None
+    return contour["id"]
 
 
 def detach_reference(room: Premises) -> None:
@@ -186,3 +211,46 @@ async def repair_bindings_once(session: AsyncSession, landlord_id: int) -> dict 
     }
     await settings_service.set_setting(session, landlord_id, BINDINGS_REPAIR_KEY, json.dumps(report, ensure_ascii=False))
     return report
+
+
+async def repair_expanded_bindings_once(session: AsyncSession, landlord_id: int) -> int | None:
+    """Revisit records left unmatched by the original pass without reattaching later detaches."""
+    await session.scalar(select(Landlord.id).where(Landlord.id == landlord_id).with_for_update())
+    if await settings_service.get_setting(session, landlord_id, EXPANDED_BINDINGS_REPAIR_KEY) is not None:
+        return None
+    previous = await settings_service.get_setting(session, landlord_id, BINDINGS_REPAIR_KEY)
+    if previous is None:
+        return None
+    unmatched = {row["id"] for row in json.loads(previous)["unmatched"]}
+    spaces, _ = await karta_service._map_registry(session, landlord_id)
+    sites = list(await session.scalars(select(PropertySite).where(PropertySite.landlord_id == landlord_id)))
+    city_sites = {site.id for site in sites if site.template_key == "krasnodar"}
+    rooms = list(await session.scalars(select(Premises).where(Premises.landlord_id == landlord_id)
+                                      .order_by(Premises.id).with_for_update()))
+    occupied = {room.map_contour_id for room in rooms if room.map_contour_id}
+    records = defaultdict(list)
+    for room in rooms:
+        if room.site_id in city_sites or room.site_id is None:
+            records[karta_service._key(room.litera)].append(room)
+    contours = defaultdict(set)
+    for space in spaces:
+        if space.litera_key and "location" not in space.drawing:
+            contours[space.litera_key].add(space.contour_id)
+
+    matched = 0
+    for key, entries in records.items():
+        if len(entries) != 1:
+            continue
+        room = entries[0]
+        if room.id not in unmatched or room.map_contour_id:
+            continue
+        if room.site_id is None and not (len(sites) == len(city_sites) == 1 or
+                                         karta_service.KRASNODAR_PREFIX.match(room.label.strip())):
+            continue
+        contour = original_contour_for_expanded_litera(room, contours[key])
+        if contour and contour not in occupied:
+            room.map_contour_id = contour
+            occupied.add(contour)
+            matched += 1
+    await settings_service.set_setting(session, landlord_id, EXPANDED_BINDINGS_REPAIR_KEY, str(matched))
+    return matched

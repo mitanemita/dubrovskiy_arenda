@@ -46,9 +46,13 @@ async def bootstrap() -> None:
         await karta_service.initialize_map_registry(session, landlord.id)
         bindings_repair = await technical_seed.repair_bindings_once(session, landlord.id)
         if bindings_repair is not None:
+            await session.flush()
             logger.info("Сверка карты: привязано %s, записей без контура %s, контуров без записи %s",
                         bindings_repair["matched"], len(bindings_repair["unmatched"]),
                         len(bindings_repair["unmatched_contours"]))
+        expanded_matches = await technical_seed.repair_expanded_bindings_once(session, landlord.id)
+        if expanded_matches:
+            logger.info("Сверка расширенных литер: привязано %s записей", expanded_matches)
         await settings_service.ensure_defaults(session, landlord.id)
 
         for tg_id in settings.admin_ids:
