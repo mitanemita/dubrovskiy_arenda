@@ -1,5 +1,5 @@
 """One-time import of the surveyed Krasnodar premises."""
-from collections import Counter
+from collections import Counter, defaultdict
 from decimal import Decimal
 from functools import lru_cache
 import json
@@ -13,6 +13,9 @@ from app.db.models import Landlord, Premises, PropertySite
 from app.services import karta_service, settings_service
 
 IMPORT_KEY = karta_service.TECHNICAL_IMPORT_KEY
+BINDINGS_REPAIR_KEY = "technical_map_bindings_repair_v1"
+KRASNODAR_PREFIX = re.compile(r"^краснодар(?:\s*[,.:–—-]\s*|\s+)", re.I)
+FLOOR_SUFFIX = re.compile(r"\s*·\s*([12])\s+этаж\s*$", re.I)
 
 
 @lru_cache(maxsize=1)
@@ -115,4 +118,67 @@ async def import_once(session: AsyncSession, landlord_id: int) -> dict | None:
 
     report = {"created": created, "matched": matched, "deferred": deferred}
     await settings_service.set_setting(session, landlord_id, IMPORT_KEY, json.dumps(report))
+    return report
+
+
+async def repair_bindings_once(session: AsyncSession, landlord_id: int) -> dict | None:
+    """Reconnect pre-existing accounting records to unambiguous contours in the current plan."""
+    await session.scalar(select(Landlord.id).where(Landlord.id == landlord_id).with_for_update())
+    if await settings_service.get_setting(session, landlord_id, BINDINGS_REPAIR_KEY) is not None:
+        return None
+
+    spaces, _ = await karta_service._map_registry(session, landlord_id)
+    if not spaces:
+        return None
+    sites = list(await session.scalars(select(PropertySite).where(PropertySite.landlord_id == landlord_id)))
+    krasnodar = {site.id for site in sites if site.template_key == "krasnodar"}
+    rooms = list(await session.scalars(select(Premises).where(Premises.landlord_id == landlord_id)
+                                      .order_by(Premises.id).with_for_update()))
+    occupied = {room.map_contour_id for room in rooms if room.map_contour_id}
+    city_rooms = [room for room in rooms if room.site_id in krasnodar or room.site_id is None]
+    rooms_by_litera = defaultdict(list)
+    for room in city_rooms:
+        rooms_by_litera[karta_service._key(room.litera)].append(room)
+    spaces_by_litera = defaultdict(list)
+    for space in spaces:
+        if space.litera_key and "location" not in space.drawing:
+            spaces_by_litera[space.litera_key].append(space)
+
+    matched = 0
+    for litera, contours in spaces_by_litera.items():
+        records = rooms_by_litera.get(litera, [])
+        candidates = defaultdict(list)
+        for room in records:
+            if room.map_contour_id:
+                continue
+            name, has_city = KRASNODAR_PREFIX.subn("", room.label.strip(), count=1)
+            if room.site_id is None and not has_city and not (len(sites) == 1 and krasnodar):
+                continue
+            floor = FLOOR_SUFFIX.search(name)
+            code = _room_code(name[:floor.start()] if floor else name)
+            if code:
+                possible = [space for space in contours
+                            if _room_code(f"{space.drawing['plan']}.{space.drawing['number']}") == code
+                            and (floor is None or space.drawing["floor"] == int(floor[1]))]
+            elif len(records) == len(contours) == 1 and (floor is None or contours[0].drawing["floor"] == int(floor[1])):
+                possible = contours
+            else:
+                continue
+            if len(possible) == 1 and possible[0].contour_id not in occupied:
+                candidates[possible[0].contour_id].append(room)
+        for contour_id, candidates_for_contour in candidates.items():
+            if len(candidates_for_contour) == 1:
+                candidates_for_contour[0].map_contour_id = contour_id
+                occupied.add(contour_id)
+                matched += 1
+
+    report = {
+        "matched": matched,
+        "unmatched": [{"id": room.id, "litera": room.litera}
+                      for room in city_rooms if not room.map_contour_id],
+        "unmatched_contours": [{"id": space.contour_id, "litera": space.litera_key}
+                               for space in spaces
+                               if "location" not in space.drawing and space.contour_id not in occupied],
+    }
+    await settings_service.set_setting(session, landlord_id, BINDINGS_REPAIR_KEY, json.dumps(report, ensure_ascii=False))
     return report
