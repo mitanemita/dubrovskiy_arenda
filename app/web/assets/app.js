@@ -20,10 +20,23 @@ const active = navLinks
     .sort((a, b) => b.pathname.length - a.pathname.length)[0];
 if (active) {
     active.setAttribute('aria-current', 'page');
-    if (matchMedia('(max-width: 760px)').matches) {
-        const nav = active.parentElement;
-        nav.scrollLeft = Math.max(0, active.offsetLeft - nav.clientWidth / 2);
+
+}
+
+const mobileMenu = document.querySelector('.mobile-menu');
+if (mobileMenu) {
+    for (const link of mobileMenu.querySelectorAll('a')) {
+        if (link.pathname === active?.pathname) link.setAttribute('aria-current', 'page');
     }
+    document.addEventListener('click', event => {
+        if (mobileMenu.open && !mobileMenu.contains(event.target)) mobileMenu.open = false;
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && mobileMenu.open) {
+            mobileMenu.open = false;
+            mobileMenu.querySelector('summary').focus();
+        }
+    });
 }
 
 const feedback = document.querySelector('#action-feedback');

@@ -33,18 +33,25 @@ def page(title: str, body: str, *, signed_in: bool = False, status: int = 200) -
         "map": "M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3Z M9 3v15 M15 6v15",
         "settings": "M4 7h16 M4 17h16 M8 4v6 M16 14v6",
     }
+    compact_name = {"directory": "База", "finance": "Учёт"}
     nav = "".join(
-        f'<a href="{href}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+        f'<a href="{href}" data-section="{icon}" aria-label="{label}">'
+        f'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
         f'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-        f'<path d="{icons[icon]}"/></svg>{label}</a>'
+        f'<path d="{icons[icon]}"/></svg><span class="nav-full">{label}</span>'
+        f'<span class="nav-compact" aria-hidden="true">{compact_name.get(icon, label)}</span></a>'
         for href, label, icon in links
     )
-    sidebar = (f'<aside class="sidebar">{brand}<nav aria-label="Разделы">{nav}</nav>'
-               '<form method="post" action="/app/logout"><button class="quiet">Выйти</button></form></aside>'
+    logout = '<form method="post" action="/app/logout"><button class="quiet">Выйти</button></form>'
+    more = ('<details class="mobile-menu"><summary>Ещё</summary><div class="mobile-menu-panel">'
+            '<a href="/app/finance">Учёт и отчёты</a><a href="/app/settings">Настройки</a>'
+            f'{logout}</div></details>')
+    sidebar = (f'<aside class="sidebar">{brand}<nav aria-label="Разделы">{nav}</nav>{more}'
+               f'<div class="desktop-logout">{logout}</div></aside>'
                if signed_in else f'<header class="public-header">{brand}</header>')
     install_open = "" if signed_in else "open"
     return web.Response(status=status, content_type="text/html", text=f"""<!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{e(title)} · Дубровский Аренда</title><meta name="theme-color" content="#153a32">
 <link rel="manifest" href="/app/manifest.webmanifest"><link rel="apple-touch-icon" href="/app/assets/icon-192.png">
 <link rel="stylesheet" href="/app/assets/app.css"><script defer src="/app/assets/app.js"></script></head>

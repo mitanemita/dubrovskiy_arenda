@@ -19,10 +19,10 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import LeaseStatus
-from app.db.models import Landlord, Lease, Premises, PropertySite, Tenant
+from app.db.models import Landlord, Lease, MapLitera, MapSpace, Premises, PropertySite, Tenant
 from app.karta import karta
 from app.services.directory_service import normalize_litera
-from app.services.settings_service import get_setting, set_setting
+from app.services.settings_service import get_setting
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "karta" / "Karta-krasnodar.html"
 TECHNICAL_IMPORT_KEY = "technical_map_import_v1"
@@ -177,20 +177,20 @@ async def build_data(session: AsyncSession, landlord_id: int) -> tuple[list[dict
     return data, not_on_plan
 
 
+def _drawing_block(html, name):
+    match = re.search(rf'<script(?: [^>]*)? id="{name}"[^>]*>(.*?)</script>', html, re.S)
+    if not match:
+        raise ValueError(f"Missing geometry block: {name}")
+    return json.loads(match[1])
+
+
 @lru_cache(maxsize=1)
 def _technical_template():
     html = TECHNICAL_TEMPLATE_PATH.read_text(encoding="utf-8")
-
-    def geometry(name):
-        match = re.search(rf'<script id="{name}" type="application/json">(.*?)</script>', html, re.S)
-        if not match:
-            raise ValueError(f"Missing geometry block: {name}")
-        return json.loads(match[1])
-
-    rooms = {room["id"]: room for room in geometry("room-geometry")}
+    rooms = {room["id"]: room for room in _drawing_block(html, "room-geometry")}
     stairs = {
         f"stair-{stair['id']}@{location['floor']}": location
-        for stair in geometry("stair-geometry") for location in stair["locations"]
+        for stair in _drawing_block(html, "stair-geometry") for location in stair["locations"]
     }
     return html, rooms, stairs
 
@@ -211,6 +211,82 @@ def _technical_bindings(room_ids, stair_ids):
     return rooms, stairs
 
 
+LITERA_FIELDS = {
+    "state": "Состояние", "comm": "Коммуникации", "purpose": "Назначение",
+    "doors": "Двери", "look": "Внешний вид", "note": "Примечание",
+}
+
+
+@lru_cache(maxsize=1)
+def _registry_source():
+    html, rooms, stairs = _technical_template()
+    shapes = _drawing_block(html, "room-shapes")
+    descriptions = {_key(key): value for key, value in _drawing_block(html, "plan-descriptions").items()}
+    catalogue = {}
+    for key, room in rooms.items():
+        shape = shapes[f"{room['plan']}:{room['floor']}"]["rooms"][str(room["number"])]
+        catalogue[key] = {**room, "shape": shape}
+    for key, location in stairs.items():
+        legacy_id = key.removeprefix("stair-").split("@", 1)[0]
+        shape = next(item for item in shapes[f"{location['plan']}:{location['floor']}"]["structures"]
+                     if item.get("id") == legacy_id)
+        catalogue[key] = {"id": key, "location": location, "shape": shape}
+    return catalogue, descriptions
+
+
+async def _ensure_litera(session, landlord_id, name) -> str | None:
+    if not name:
+        return None
+    key = _key(name)
+    if not await session.get(MapLitera, (landlord_id, key)):
+        _, descriptions = _registry_source()
+        session.add(MapLitera(landlord_id=landlord_id, key=key, name=name,
+                              parameters=descriptions.get(key, {}).copy()))
+        await session.flush()
+    return key
+
+
+async def initialize_map_registry(session: AsyncSession, landlord_id: int) -> None:
+    """Copy the drawing and saved assignments once, without editing accounting records."""
+    await session.scalar(select(Landlord.id).where(Landlord.id == landlord_id).with_for_update())
+    catalogue, _ = _registry_source()
+    existing = set(await session.scalars(select(MapSpace.contour_id).where(MapSpace.landlord_id == landlord_id)))
+    if catalogue.keys() <= existing:
+        return
+    _, rooms, stairs = _technical_template()
+    _, configured_stairs = _technical_bindings(rooms, stairs)
+    legacy = json.loads(await get_setting(session, landlord_id, TECHNICAL_LITERA_KEY) or "{}")
+    assignments = {key: legacy.get(key, item.get("drawingLitera", configured_stairs.get(key)))
+                   for key, item in catalogue.items()}
+    premises, _ = await _krasnodar_premises(session, landlord_id, include_unassigned=True)
+    for room in premises:
+        if room.map_contour_id in rooms:
+            assignments[room.map_contour_id] = room.litera
+    assignments = {key: name for key, name in assignments.items() if key not in existing}
+    names = dict.fromkeys([*assignments.values(), *(room.litera for room in premises)])
+    codes = {name: await _ensure_litera(session, landlord_id, name) for name in names}
+    session.add_all(MapSpace(landlord_id=landlord_id, contour_id=key, drawing=catalogue[key],
+                             litera_key=codes[name]) for key, name in assignments.items())
+    await session.flush()
+
+
+async def _map_registry(session, landlord_id):
+    spaces = list(await session.scalars(select(MapSpace).where(MapSpace.landlord_id == landlord_id)
+                                        .order_by(MapSpace.contour_id)))
+    literas = {item.key: item for item in await session.scalars(
+        select(MapLitera).where(MapLitera.landlord_id == landlord_id).order_by(MapLitera.key)
+    )}
+    return spaces, literas
+
+
+async def update_litera_parameters(session, landlord_id, name, parameters):
+    await session.scalar(select(Landlord.id).where(Landlord.id == landlord_id).with_for_update())
+    key = await _ensure_litera(session, landlord_id, normalize_litera(name, required=True))
+    litera = await session.get(MapLitera, (landlord_id, key))
+    litera.parameters = {field: value for field, value in parameters.items() if field in LITERA_FIELDS and value}
+    return litera.name
+
+
 def premises_status(room: Premises, has_lease: bool) -> str:
     if has_lease:
         return "busy"
@@ -227,8 +303,16 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
     if import_report is not None:
         room_bindings = {}
     premises, by_premises = await _krasnodar_premises(session, landlord_id, include_unassigned=True)
-    overrides = json.loads(await get_setting(session, landlord_id, TECHNICAL_LITERA_KEY) or "{}")
-    data = {"rooms": [], "stairs": [], "overrides": {key: value for key, value in overrides.items() if key in room_ids}}
+    spaces, literas = await _map_registry(session, landlord_id)
+    names = {key: value.name for key, value in literas.items()}
+    if spaces:
+        assignments = {space.contour_id: names.get(space.litera_key) for space in spaces}
+    else:
+        assignments = {**stair_bindings, **json.loads(await get_setting(session, landlord_id, TECHNICAL_LITERA_KEY) or "{}")}
+    data = {"rooms": [], "stairs": [], "overrides": {key: name for key, name in assignments.items() if key in room_ids},
+            "litera_profiles": {key: {"name": value.name, "parameters": value.parameters} for key, value in literas.items()}}
+    if spaces:
+        data["geometry"] = [space.drawing for space in spaces]
     bound = {room.map_contour_id for room in premises if room.map_contour_id}
     for room in premises:
         leases = by_premises.get(room.id, [])
@@ -252,8 +336,8 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
             "map_reference": room.map_details,
         })
     data["stairs"] = [
-        {"contour_id": key, "litera": overrides.get(key, stair_bindings.get(key)), "status": "tech"}
-        for key in stair_ids if key in overrides or key in stair_bindings
+        {"contour_id": key, "litera": assignments[key], "status": "tech"}
+        for key in stair_ids if assignments.get(key)
     ]
     return data
 
@@ -277,10 +361,9 @@ async def update_technical_literas(session: AsyncSession, landlord_id: int, cont
     if not keys or not keys <= (room_ids.keys() | stair_ids.keys()):
         raise ValueError("Выберите помещения или лестницы из списка.")
     litera = normalize_litera(litera)
-    await session.scalar(select(Landlord.id).where(Landlord.id == landlord_id).with_for_update())
+    await initialize_map_registry(session, landlord_id)
     data = await technical_map_data(session, landlord_id)
     linked = {row["id"]: row["contour_id"] for row in data["rooms"] if row["contour_id"] in keys}
-    overrides = json.loads(await get_setting(session, landlord_id, TECHNICAL_LITERA_KEY) or "{}")
     if linked:
         premises = await session.scalars(select(Premises).where(
             Premises.id.in_(list(linked)), Premises.landlord_id == landlord_id,
@@ -291,11 +374,16 @@ async def update_technical_literas(session: AsyncSession, landlord_id: int, cont
             if room.map_contour_id in (None, contour):
                 room.map_contour_id = contour
                 room.litera = litera
-                keys.remove(contour)
-                overrides.pop(contour, None)
+    litera_key = await _ensure_litera(session, landlord_id, litera)
     for contour in keys:
-        overrides[contour] = litera
-    await set_setting(session, landlord_id, TECHNICAL_LITERA_KEY, json.dumps(overrides, ensure_ascii=False))
+        space = await session.get(MapSpace, (landlord_id, contour))
+        space.litera_key = litera_key
+
+
+async def sync_directory_room(session: AsyncSession, room: Premises) -> None:
+    space = await session.get(MapSpace, (room.landlord_id, room.map_contour_id)) if room.map_contour_id else None
+    if space is not None:
+        space.litera_key = await _ensure_litera(session, room.landlord_id, room.litera)
 
 
 async def render_technical_html(session: AsyncSession, landlord_id: int) -> bytes:

@@ -8,9 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.db.enums import OrgType
-from app.db.models import Lease, Meter, Premises, PropertySite, Tenant
+from app.db.models import Landlord, Lease, Meter, Premises, PropertySite, Tenant
 from app.services import directory_service as service
-from app.services import technical_seed
+from app.services import karta_service, technical_seed
 from app.web.finance import form_error
 from app.web.pages import alphabetical, e, page
 from app.web.payments import amount
@@ -143,6 +143,8 @@ async def save(request):
     record_id = request.match_info.get("id")
     data = await request.post()
     db, landlord = request["db"], request["landlord"]
+    if kind == "premises":
+        await db.scalar(select(Landlord.id).where(Landlord.id == landlord).with_for_update())
     obj = await owned(request, kind, int(record_id), lock=True) if record_id else None
     try:
         if data.get("action") == "delete":
@@ -176,6 +178,7 @@ async def save(request):
                         if not site or site.template_key != "krasnodar" or contour not in technical_seed.catalogue():
                             raise ValueError("Для привязки контура выберите площадку Краснодар и контур из списка.")
                         technical_seed.assign_reference(obj, contour)
+            await karta_service.sync_directory_room(db, obj)
         elif kind == "tenants":
             fields = {key: value(data, key) for key in service.TENANT_FIELDS}
             if obj is None:
