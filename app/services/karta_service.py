@@ -21,8 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.enums import LeaseStatus
 from app.db.models import Lease, Premises, PropertySite, Tenant
 from app.karta import karta
+from app.services.settings_service import get_setting
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "karta" / "Karta-krasnodar.html"
+TECHNICAL_IMPORT_KEY = "technical_map_import_v1"
 TECHNICAL_TEMPLATE_PATH = TEMPLATE_PATH.with_name("technical.html")
 TECHNICAL_DATA = re.compile(r'(<script id="technical-map-data" type="application/json">).*?(</script>)', re.S)
 
@@ -207,18 +209,26 @@ def _technical_bindings(room_ids, stair_ids):
 async def render_technical_html(session: AsyncSession, landlord_id: int) -> bytes:
     html, room_ids, stair_ids = _technical_template()
     room_bindings, stair_bindings = _technical_bindings(room_ids, stair_ids)
+    import_report = await get_setting(session, landlord_id, TECHNICAL_IMPORT_KEY)
+    if import_report is not None:
+        room_bindings = {}
     premises, by_premises = await _krasnodar_premises(session, landlord_id)
     data = {"rooms": [], "stairs": []}
     ready_status = {
         "ready": "free", "notready": "notready", "closed": "closed", "tech": "tech", "build": "build",
     }
+    bound = {room.map_contour_id for room in premises if room.map_contour_id}
+    if import_report is not None:
+        deferred = set(json.loads(import_report)["deferred"])
+        data["unresolved_count"] = len(deferred - bound)
     for room in premises:
         leases = by_premises.get(room.id, [])
         rents = [rent for _, rent in leases]
         status = "busy" if leases else "unknown" if room.is_occupied else ready_status.get(room.readiness, "unknown")
+        fallback = room_bindings.get(str(room.id))
         data["rooms"].append({
             "id": room.id,
-            "contour_id": room_bindings.get(str(room.id)),
+            "contour_id": room.map_contour_id or (fallback if fallback not in bound else None),
             "litera": room.litera,
             "label": room.label,
             "area": str(room.area) if room.area is not None and room.area > 0 else None,
@@ -227,6 +237,7 @@ async def render_technical_html(session: AsyncSession, landlord_id: int) -> byte
             "tenants": ", ".join(dict.fromkeys(tenant for tenant, _ in leases)) or None,
             "rent_fact": str(sum(rents, Decimal(0))) if rents and all(rent is not None for rent in rents) else None,
             "rate": str(room.asking_rate) if room.asking_rate is not None else None,
+            "map_reference": room.map_details,
         })
     # Stair assignments describe individual landings and have no corresponding rent record.
     if premises:

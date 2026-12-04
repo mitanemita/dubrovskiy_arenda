@@ -16,6 +16,7 @@ from sqlalchemy import (
     Enum as SAEnum,
     ForeignKey,
     Integer,
+    JSON,
     Numeric,
     String,
     Text,
@@ -131,6 +132,13 @@ class Premises(TimestampMixin, Base):
     """Помещение (объект аренды)."""
 
     __tablename__ = "premises"
+
+    __table_args__ = (
+        UniqueConstraint("landlord_id", "map_contour_id", name="uq_premises_landlord_map_contour"),
+    )
+
+    map_contour_id: Mapped[str | None] = mapped_column(String(64))
+    map_details: Mapped[dict | None] = mapped_column(JSON)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)

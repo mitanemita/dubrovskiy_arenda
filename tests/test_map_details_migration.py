@@ -27,13 +27,17 @@ def test_map_details_migration_keeps_existing_records(tmp_path):
         conn.execute("INSERT INTO leases (id,tenant_id,premises_id,contract_no,contract_date,rent_amount,"
                      "payment_day,penalty_rate,penalty_base,status) VALUES (1,1,1,'A','2026-01-01',10000,5,0.1,'full','active')")
         conn.execute("INSERT INTO payments (id,lease_id,amount,source,status) VALUES (1,1,5000,'manual','confirmed')")
-        before = {t: conn.execute(f"SELECT * FROM {t}").fetchall() for t in tables}
+        columns = {t: ", ".join(column[1] for column in conn.execute(f"PRAGMA table_info({t})"))
+                   for t in tables}
+        before = {t: conn.execute(f"SELECT {columns[t]} FROM {t}").fetchall() for t in tables}
     migrate("upgrade", "head")
     with sqlite3.connect(db) as conn:
         for table in tables:
-            rows = conn.execute(f"SELECT * FROM {table}").fetchall()
-            assert ([r[:-2] for r in rows] if table == "premises" else rows) == before[table]
-        assert conn.execute("SELECT asking_rate,readiness FROM premises").fetchall() == [(None, None)]
+            rows = conn.execute(f"SELECT {columns[table]} FROM {table}").fetchall()
+            assert rows == before[table]
+        assert conn.execute(
+            "SELECT asking_rate,readiness,map_contour_id,map_details FROM premises"
+        ).fetchall() == [(None, None, None, None)]
     migrate("downgrade", "0009")
     with sqlite3.connect(db) as conn:
         assert {t: conn.execute(f"SELECT * FROM {t}").fetchall() for t in tables} == before

@@ -11,8 +11,9 @@ import pytest_asyncio
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.db.base import async_session_factory
+from app.config import get_settings
 from app.db.enums import ExpenseCategory, OrgType
 from app.db.models import Adjustment, Charge, Expense, Landlord, Payment, Task
 from app.services import directory_service
@@ -24,8 +25,13 @@ from app.web.keys import issue_key
 @pytest_asyncio.fixture
 async def web_session(session):
     if os.environ.get("CABINET_POSTGRES_TEST") == "1":
-        async with async_session_factory() as pg_session:
-            yield pg_session
+        engine = create_async_engine(get_settings().sqlalchemy_dsn, pool_pre_ping=True)
+        try:
+            sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+            async with sessions() as pg_session:
+                yield pg_session
+        finally:
+            await engine.dispose()
     else:
         yield session
 
@@ -145,3 +151,60 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
                                      data={"rent": f"{lease_id}:1000.00", "month": "2025-02", "submission": batch_key})
         assert selected.status == 303
         assert len((await session.scalars(select(Payment))).all()) == 2
+
+
+async def test_technical_catalogue_initializes_once_and_preserves_existing_rooms(web_session, monkeypatch):
+    from app.db.models import Premises
+    from app.services import technical_seed
+
+    db = web_session
+    monkeypatch.delenv("KARTA_TECHNICAL_BINDINGS", raising=False)
+    owner = Landlord(name="Карта", inn="2234567890", type=OrgType.ooo)
+    db.add(owner)
+    await db.flush()
+    matched = await directory_service.create_premises(
+        db, landlord_id=owner.id, label="К1.2", litera="К1", area=Decimal("444.00"),
+    )
+    ambiguous = await directory_service.create_premises(
+        db, landlord_id=owner.id, label="Склад без номера", litera="К3",
+    )
+    await db.flush()
+    for room in (matched, ambiguous):
+        await directory_service.update_premises_field(db, room.id, "site", "Краснодар")
+    matched.asking_rate = Decimal("700")
+    matched.readiness = "ready"
+    await db.commit()
+
+    report = await technical_seed.import_once(db, owner.id)
+    await db.commit()
+    assert report["matched"] == 1
+    assert "room-68" in report["deferred"]
+    assert matched.map_contour_id == "room-61"
+    assert matched.area == Decimal("444") and matched.asking_rate == Decimal("700")
+    assert matched.readiness == "ready" and ambiguous.map_contour_id is None
+
+    entries = technical_seed.catalogue()
+    assert len(entries) == 144
+    _, drawn, _ = server.karta_service._technical_template()
+    assert drawn == set(entries)
+    rooms = list(await db.scalars(select(Premises).where(Premises.landlord_id == owner.id)))
+    assert len(rooms) == report["created"] + 2
+    assert any(room.map_details.get("estimated_area") and room.area is None
+               for room in rooms if room.map_details)
+    assert any(room.map_contour_id and room.readiness == "tech" for room in rooms)
+
+    matched.litera = "К9"
+    matched.area = Decimal("123.45")
+    await db.commit()
+    assert await technical_seed.import_once(db, owner.id) is None
+    rendered = (await server.karta_service.render_technical_html(db, owner.id)).decode()
+    assert '"contour_id": "room-61", "litera": "К9"' in rendered
+    assert '"area": "123.45"' in rendered
+    await db.commit()
+
+    fresh = Landlord(name="Пустая база", inn="3234567890", type=OrgType.ooo)
+    db.add(fresh)
+    await db.flush()
+    report = await technical_seed.import_once(db, fresh.id)
+    await db.commit()
+    assert report == {"created": 144, "matched": 0, "deferred": []}
