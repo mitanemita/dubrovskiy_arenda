@@ -266,7 +266,7 @@ async def initialize_map_registry(session: AsyncSession, landlord_id: int) -> No
                    for key, item in catalogue.items()}
     premises, _ = await _krasnodar_premises(session, landlord_id, include_unassigned=True)
     for room in premises:
-        if room.map_contour_id in rooms:
+        if room.map_contour_id in rooms and room.litera:
             assignments[room.map_contour_id] = room.litera
     assignments = {key: name for key, name in assignments.items() if key not in existing}
     names = dict.fromkeys([*assignments.values(), *(room.litera for room in premises)])
@@ -332,14 +332,15 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
         aggregate = aggregates[0] if len(aggregates) == 1 else None
         areas = [Decimal(room["area"]) for room in individual if room["area"] is not None]
         known_area = sum(areas, Decimal(0))
-        total_area = saved_area if saved_area is not None else aggregate["area"] if aggregate else None
-        if total_area is not None and Decimal(total_area) < known_area:
-            total_area = None
         linked = {room["contour_id"] for room in individual}
         incomplete = (len(areas) != len(individual) or bool(aggregates) or bool(contours[key] - linked))
-        area = total_area
-        if area is None and not incomplete and areas:
-            area = str(known_area)
+        # A complete room inventory takes precedence over a previously entered fallback.
+        aggregate_area = aggregate["area"] if aggregate else None
+        if aggregate_area is not None and Decimal(aggregate_area) < known_area:
+            aggregate_area = None
+        if saved_area is not None and Decimal(saved_area) < known_area:
+            saved_area = None
+        area = str(known_area) if areas and not incomplete else saved_area or aggregate_area
 
         # A whole-litera contract can already account for the same space as the individual rows.
         whole_litera_lease = bool(aggregate and aggregate["tenants"])
@@ -350,8 +351,10 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
         rated_leases = []
         for room in rented:
             rate_area = room["area"]
-            if whole_litera_lease or (single_room and rate_area is None):
-                rate_area = total_area
+            if whole_litera_lease:
+                rate_area = aggregate_area or area
+            elif single_room and rate_area is None:
+                rate_area = area
             if rate_area is not None and room["rent_fact"] is not None:
                 rated_leases.append((Decimal(rate_area), Decimal(room["rent_fact"])))
         fact_rate = karta.fact_rate({
@@ -363,7 +366,7 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
         tenants = dict.fromkeys(tenant for room in rented for tenant, _ in by_premises[room["id"]])
         summaries[key] = {
             "area": area,
-            "known_area": str(known_area) if incomplete and total_area is None and areas else None,
+            "known_area": str(known_area) if incomplete and area is None and areas else None,
             "tenants": ", ".join(tenants) or None,
             "rent_fact": str(rent_fact) if rent_fact is not None else None,
             "fact_rate": str(fact_rate) if fact_rate is not None else None,
@@ -406,18 +409,19 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
         status = premises_status(room, bool(leases))
         fallback = room_bindings.get(str(room.id))
         contour = room.map_contour_id or (fallback if fallback not in bound else None)
-        litera_key = _key(room.litera)
+        litera = room.litera or contour_literas.get(contour)
+        litera_key = _key(litera)
         label = KRASNODAR_PREFIX.sub("", room.label.strip(), count=1)
         label = re.sub(r"^литера\s+", "", label, flags=re.I)
         has_litera_label = bool(litera_key and _key(label) == litera_key)
-        if has_litera_label and room.map_details:
+        if has_litera_label and room.litera and room.map_details:
             legacy_profiles[litera_key].append(room)
         if contour in contour_literas:
-            contour_literas[contour] = room.litera
+            contour_literas[contour] = litera
         data["rooms"].append({
             "id": room.id,
             "contour_id": contour,
-            "litera": room.litera,
+            "litera": litera,
             "litera_record": not contour and has_litera_label,
             "label": room.label,
             "address": room.address,

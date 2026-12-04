@@ -85,9 +85,10 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
 <section class="card map-sidebar">
 <label class="litera-picker">Литера <select id="litera-view"><option value="">Выберите литеру</option></select></label>
 <h2 id="title">Выберите помещение</h2><p id="message" class="status" role="status"></p>
-<div id="litera-summary" class="area-summary"></div><div id="room-details"></div>
-<details id="litera-profile" class="map-panel" hidden open><summary>Параметры литеры</summary><dl class="details"></dl></details>
+<div id="litera-summary" class="area-summary"></div>
 <details id="litera-rent" class="map-panel" hidden open><summary>Аренда по литере</summary><dl class="details"></dl></details>
+<details id="litera-profile" class="map-panel" hidden open><summary>Параметры литеры</summary><dl class="details"></dl></details>
+<div id="room-details"></div>
 <details id="accounting-panel" class="map-panel" hidden open><summary>Записи БД без контура</summary><div id="accounting-rooms" class="map-list"></div></details>
 <details id="plan-panel" class="map-panel" hidden open><summary>Внутренний план</summary>
 <div id="generated-plans" class="generated-plans" aria-live="polite"></div></details>
@@ -12760,6 +12761,16 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const card = element('room-details');
     card.replaceChildren();
     if (!item) return;
+    const heading = document.createElement('h3');
+    heading.textContent = kind === 'room' ? roomName(item) : stairTitle(item);
+    card.append(heading);
+    if (kind === 'room' && item.plan && !item.accountRecord) {
+      const notice = document.createElement('p');
+      notice.className = 'hint';
+      notice.textContent = 'К этому контуру не привязано помещение из справочника.';
+      card.append(notice);
+      return;
+    }
     if (item.accountRecord || !item.plan) card.append(statusBadge(item));
     const rows = [
       ...(kind === 'room' ? [[item.literaRecord ? 'Площадь по записи литеры' : 'Площадь помещения по БД',
@@ -12800,13 +12811,10 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     container.replaceChildren();
     if (!litera) return;
     const line = document.createElement('p');
-    line.textContent = 'Общая площадь литеры ' + litera + ' по БД: ' + displayAmount(summary?.area, 'м²');
+    line.textContent = summary?.known_area != null ?
+      'Сумма известных площадей помещений: ' + displayAmount(summary.known_area, 'м²') :
+      'Общая площадь литеры по БД: ' + displayAmount(summary?.area, 'м²');
     container.append(line);
-    if (summary?.known_area != null) {
-      const partial = document.createElement('p');
-      partial.textContent = 'Сумма известных площадей помещений: ' + displayAmount(summary.known_area, 'м²');
-      container.append(partial);
-    }
   }
 
   function renderRoomList(container, title, entries, buttonText, showRent = false) {
@@ -12882,8 +12890,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const litera = names.get(currentLitera);
     const item = currentTarget?.item;
     element('show-selection').hidden = !item && !litera;
-    element('title').textContent = item ? (currentTarget.kind === 'room' ? roomName(item) : stairTitle(item)) :
-      litera ? 'Литера ' + litera : 'Выберите помещение или литеру';
+    element('title').textContent = litera ? 'Литера ' + litera :
+      item ? 'Сведения об объекте' : 'Выберите помещение или литеру';
     if (!item && currentLitera === noLitera) element('title').textContent = 'Записи БД без литеры';
     const belongs = entry => entry.literas.some(name => literaKey(name) === currentLitera);
     const compareRooms = (a, b) => roomName(a).localeCompare(roomName(b), 'ru', {numeric: true});
@@ -12920,7 +12928,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const list = element('rooms');
     renderRoomList(list, 'Помещения на карте', drawn, room =>
       room.plan + ' №' + room.number + ' · ' + room.floor + ' этаж · ' +
-      displayAmount(room.area, 'м²'));
+      (room.accountRecord ? displayAmount(room.area, 'м²') : 'без записи БД'));
     renderRoomList(element('accounting-rooms'), 'Записи БД без контура', records.filter(room => !room.plan), room =>
       roomName(room) + ' · ' + displayAmount(room.area, 'м²') +
       (room.siteUnassigned ? ' · площадка не назначена' : ''), true);
@@ -12948,6 +12956,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     floor = item.floor || location?.floor || floor;
     message('');
     render();
+    element('title').scrollIntoView({block: 'start'});
   }
 
   function editorMessage(text, error = false) {
