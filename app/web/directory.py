@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from app.db.enums import OrgType
 from app.db.models import Lease, Meter, Premises, PropertySite, Tenant
 from app.services import directory_service as service
+from app.services import technical_seed
 from app.web.finance import form_error
 from app.web.pages import e, page
 from app.web.payments import amount
@@ -81,6 +82,17 @@ async def edit(request):
             fields_html = text_fields(fields, current)
             fields_html += select_field("readiness", "Готовность", {"": "Не указана", **service.READINESS_LABELS},
                                         (obj.readiness or "") if obj else "ready", required=False)
+            taken_contours = set(await db.scalars(select(Premises.map_contour_id).where(
+                Premises.landlord_id == landlord, Premises.map_contour_id.is_not(None),
+            )))
+            selected_contour = obj.map_contour_id if obj else None
+            choices = {"": "Не привязан"}
+            choices.update({key: technical_seed.title(entry) for key, entry in sorted(
+                technical_seed.catalogue().items(),
+                key=lambda pair: (pair[1]["floor"], pair[1]["plan"], pair[1]["number"]),
+            ) if key not in taken_contours or key == selected_contour})
+            fields_html += select_field("map_contour_id", "Контур карты Краснодара", choices,
+                                        selected_contour or "", required=False)
         else:
             fields_html = text_fields(fields, current)
             if kind == "tenants" and obj is None:
@@ -151,6 +163,17 @@ async def save(request):
             if readiness and readiness not in service.READINESS_LABELS:
                 raise ValueError("Выберите допустимую готовность.")
             obj.readiness = readiness or None
+            if "map_contour_id" in data:
+                contour = value(data, "map_contour_id")
+                if contour != (obj.map_contour_id or ""):
+                    if not contour:
+                        obj.map_contour_id = None
+                        obj.map_details = None
+                    else:
+                        site = await db.get(PropertySite, obj.site_id) if obj.site_id else None
+                        if not site or site.template_key != "krasnodar" or contour not in technical_seed.catalogue():
+                            raise ValueError("Для привязки контура выберите площадку Краснодар и контур из списка.")
+                        technical_seed.assign_reference(obj, contour)
         elif kind == "tenants":
             fields = {key: value(data, key) for key in service.TENANT_FIELDS}
             if obj is None:
