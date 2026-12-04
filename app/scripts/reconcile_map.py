@@ -126,9 +126,11 @@ async def reconcile(changes, expected):
         report["текущая_сводка_по_литерам"] = {
             litera: {
                 "площадь": row["area"], "известная_часть_площади": row["known_area"],
+                "площадь_включает_чертёж": row["area_uses_drawing"],
                 "есть_действующая_аренда": bool(row["tenants"]),
                 "фактическая_ставка": row["fact_rate"], "предполагаемая_ставка": row["rate"],
                 "фактическая_ставка_по_части_площади": row["fact_rate_partial"],
+                "фактическая_ставка_учитывает_чертёж": row["fact_rate_uses_drawing"],
                 "разные_предполагаемые_ставки": row["rate_varies"],
             }
             for litera, row in current["litera_summaries"].items()

@@ -247,6 +247,17 @@ async def map_litera(request):
         area_text = f"{area.replace('.', ',')} м²" if area is not None else "Не указана"
         if area is None and known_area is not None:
             area_text = f"{known_area.replace('.', ',')} м² (известная часть)"
+        if summary.get("area_uses_drawing"):
+            area_text += " · включает площади по чертежу"
+        if (inventory_area := summary.get("inventory_area")) is not None:
+            source = "с учётом чертежа" if summary["inventory_area_uses_drawing"] else "по составу помещений"
+            area_text += f" · {inventory_area.replace('.', ',')} м² ({source})"
+        fact_rate = summary.get("fact_rate")
+        fact_rate_text = f"{fact_rate.replace('.', ',')} ₽/м²" if fact_rate is not None else "Не указана"
+        if summary.get("fact_rate_uses_drawing"):
+            fact_rate_text += " · включает площадь по чертежу"
+        if summary.get("fact_rate_partial"):
+            fact_rate_text += " · по части помещений"
         rate = summary.get("rate")
         rate_text = f"{rate.replace('.', ',')} ₽/м²" if rate is not None else "Не указана"
         if summary.get("rate_varies"):
@@ -255,8 +266,8 @@ async def map_litera(request):
             rate_text += " (указана не для всех помещений)"
         state = profiles.get(key, {}).get("parameters", {}).get("state")
         rooms = " • ".join(sorted(members[key], key=alphabetical))
-        rows.append((name, state or "Не указано", area_text, rate_text, rooms or "Нет помещений"))
-    overview = table(("Литера", "Состояние", "Площадь", "Предполагаемая ставка", "Помещения"), rows)
+        rows.append((name, state or "Не указано", area_text, fact_rate_text, rate_text, rooms or "Нет помещений"))
+    overview = table(("Литера", "Состояние", "Площадь", "Фактическая ставка", "Предполагаемая ставка", "Помещения"), rows)
     current_key = karta_service._key(request.query.get("litera"))
     current = names.get(current_key)
     options = "".join(
