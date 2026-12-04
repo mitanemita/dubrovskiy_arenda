@@ -14,8 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.enums import NotifStatus, TaskPriority, TaskStatus
 from app.db.models import Notification, Task
 
-# Тип уведомления по задачам (напоминания копятся как «входящие», не шлём в чат)
-TASK_NOTIF_TYPE = "task_reminder"
+from app.services.notification_service import TASK_NOTIF_TYPE, cabinet_notice
 
 # Ведущая нумерация строки: "12." или "12)"
 _LEADING_NUM = re.compile(r"^\s*\d+[.)]\s*")
@@ -255,11 +254,11 @@ async def open_with_due(session: AsyncSession) -> list[Task]:
 
 
 async def count_task_notifications(session: AsyncSession, landlord_id: int) -> int:
-    """Сколько непрочитанных уведомлений по задачам (для счётчика в меню)."""
+    """Количество непрочитанных напоминаний в кабинете."""
     result = await session.execute(
         select(func.count()).select_from(Notification).where(
             Notification.landlord_id == landlord_id,
-            Notification.type == TASK_NOTIF_TYPE,
+            cabinet_notice(),
             Notification.status == NotifStatus.queued,
         )
     )
@@ -267,11 +266,11 @@ async def count_task_notifications(session: AsyncSession, landlord_id: int) -> i
 
 
 async def list_task_notifications(session: AsyncSession, landlord_id: int) -> list[Notification]:
-    """Непрочитанные уведомления по задачам (новые сверху)."""
+    """Непрочитанные напоминания в кабинете (новые сверху)."""
     result = await session.execute(
         select(Notification).where(
             Notification.landlord_id == landlord_id,
-            Notification.type == TASK_NOTIF_TYPE,
+            cabinet_notice(),
             Notification.status == NotifStatus.queued,
         ).order_by(Notification.id.desc())
     )

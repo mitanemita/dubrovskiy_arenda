@@ -11,7 +11,7 @@ from app.db.enums import OrgType
 from app.db.models import Landlord, Lease, Meter, Premises, PropertySite, Tenant
 from app.services import directory_service as service
 from app.services import karta_service, technical_seed
-from app.web.finance import form_error
+from app.web.finance import form_error, today
 from app.web.pages import alphabetical, e, page
 from app.web.payments import amount
 
@@ -105,6 +105,7 @@ async def edit(request):
         else:
             fields_html = select_field("premises_id", "Помещение", choices, obj.premises_id if obj else "")
         if kind == "leases":
+            fields_html += f'<label>Окончание договора<input type="date" name="end_date" value="{e(obj.end_date if obj else "")}"></label>'
             fields_html += text_fields({"rent_amount": "Аренда, ₽/мес", "payment_day": "День оплаты"},
                                        {"rent_amount": obj.rent_amount if obj else "", "payment_day": obj.payment_day if obj else 5})
             if obj is None:
@@ -200,7 +201,13 @@ async def save(request):
             if kind == "leases":
                 day = object_id(data, "payment_day")
                 rent = amount(value(data, "rent_amount"))
+                try:
+                    end_date = date.fromisoformat(value(data, "end_date")) if value(data, "end_date") else None
+                except ValueError as exc:
+                    raise ValueError("Укажите правильную дату окончания договора.") from exc
                 if obj:
+                    if "end_date" in data:
+                        await service.set_lease_end(db, obj, end_date)
                     await service.update_lease(db, obj.id, rent_amount=rent, payment_day=day, premises_id=premises.id)
                 else:
                     tenant = await owned(request, "tenants", object_id(data, "tenant_id"))
@@ -208,9 +215,10 @@ async def save(request):
                         contract_date = date.fromisoformat(value(data, "contract_date"))
                     except ValueError as exc:
                         raise ValueError("Укажите дату договора.") from exc
-                    await service.create_lease(db, tenant_id=tenant.id, premises_id=premises.id,
-                                               rent_amount=rent, payment_day=day, contract_date=contract_date,
-                                               contract_no=value(data, "contract_no"))
+                    obj = await service.create_lease(db, tenant_id=tenant.id, premises_id=premises.id,
+                                                     rent_amount=rent, payment_day=day, contract_date=contract_date,
+                                                     contract_no=value(data, "contract_no"), end_date=end_date)
+                await service.end_expired_leases(db, [obj], today())
             else:
                 raw = value(data, "coefficient").replace(",", ".")
                 if raw and not re.fullmatch(r"[0-9]{1,2}(?:\.[0-9]{1,4})?", raw):

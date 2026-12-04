@@ -30,7 +30,10 @@ async def tenant_payment_status(session: AsyncSession, landlord_id: int, period:
         select(Lease.id, Tenant.name, Tenant.phone, Premises.label)
         .join(Tenant, Tenant.id == Lease.tenant_id)
         .join(Premises, Premises.id == Lease.premises_id)
-        .where(Tenant.landlord_id == landlord_id, Lease.status == LeaseStatus.active)
+        .where(Tenant.landlord_id == landlord_id, or_(
+            Lease.status == LeaseStatus.active,
+            select(Charge.id).where(Charge.lease_id == Lease.id, Charge.period == period).exists(),
+        ))
         .order_by(Tenant.name)
     )).all()
 

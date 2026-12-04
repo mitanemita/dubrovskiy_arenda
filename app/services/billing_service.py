@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import ChargeStatus, ChargeType, LeaseStatus
@@ -138,7 +138,8 @@ async def sync_electricity_charges(
     period = period_start(period)
     leases = (
         await session.execute(
-            select(Lease).where(Lease.premises_id == premises_id, Lease.status == LeaseStatus.active)
+            select(Lease).where(Lease.premises_id == premises_id, Lease.status == LeaseStatus.active,
+                                or_(Lease.end_date.is_(None), Lease.end_date >= period))
         )
     ).scalars().all()
     charges: list[Charge] = []

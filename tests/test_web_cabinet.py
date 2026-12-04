@@ -1,6 +1,6 @@
 """Проверка рабочих маршрутов кабинета на временной базе."""
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 import json
 import os
@@ -89,7 +89,7 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
     server.mount(app, auth, "http://localhost", is_allowed=allow, landlord_id=landlord_id,
                  operator_id=operator_id, is_admin=non_admin, cleanup_key_messages=clear_key_messages)
     headers = {"Origin": "http://localhost"}
-    lease_id = lease.id
+    lease_id, premises_id = lease.id, premises.id
     path = f"/app/finance/contracts/{lease_id}"
     async with TestClient(TestServer(app)) as client:
         denied_map = await client.get("/app/map/plan", allow_redirects=False)
@@ -205,6 +205,41 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
                                      data={"rent": f"{lease_id}:1000.00", "month": "2025-02", "submission": batch_key})
         assert selected.status == 303
         assert len((await session.scalars(select(Payment))).all()) == 2
+
+        ending = server.finance_forms.today() + timedelta(days=30)
+        contract_path = f"/app/directory/leases/{lease_id}"
+        edited_lease = await client.post(contract_path, headers=headers, allow_redirects=False, data={
+            "premises_id": str(premises_id), "rent_amount": "1000", "payment_day": "5", "end_date": ending.isoformat(),
+        })
+        assert edited_lease.status == 303 and lease.end_date == ending
+        from app.scheduler import jobs
+        await jobs.process_lease_ends(session, ending - timedelta(days=30))
+        await session.commit()
+        inbox_html = await (await client.get("/app/tasks/inbox", headers=headers)).text()
+        assert "Окончание договора №001" in inbox_html
+        archived = await jobs.process_lease_ends(session, ending + timedelta(days=1))
+        await session.commit()
+        assert archived["leases_ended"] == 1
+        directory_html = await (await client.get("/app/directory", headers=headers)).text()
+        assert "История договоров · 1" in directory_html and "Действующие договоры · 0" in directory_html
+        assert (await client.get(contract_path, headers=headers)).status == 200
+        assert len((await session.scalars(select(Payment).where(Payment.lease_id == lease_id))).all()) == 2
+        history_payment = await client.get(f"{path}?month=2025-01", headers=headers)
+        history_body = await history_payment.text()
+        history_key = re.search(r'name="submission" value="([^"]+)"', history_body)[1]
+        historic_rent = await session.scalar(select(Charge).where(
+            Charge.lease_id == lease_id, Charge.period == date(2025, 1, 1),
+        ))
+        paid_residual = await client.post(path, headers=headers, allow_redirects=False, data={
+            "operation": f"charge.{historic_rent.id}", "month": "2025-01", "amount": "100",
+            "submission": history_key,
+        })
+        assert paid_residual.status == 303 and historic_rent.paid_amount == Decimal("1100")
+        deleted = await client.post(contract_path, headers=headers,
+                                    data={"confirmation": "УДАЛИТЬ", "action": "delete"}, allow_redirects=False)
+        assert deleted.status == 303 and deleted.headers["Location"] == "/app/directory"
+        assert (await client.get(contract_path, headers=headers, allow_redirects=False)).status == 404
+        assert "Окончание договора №001" not in await (await client.get("/app/tasks/inbox", headers=headers)).text()
 
 
 async def test_technical_catalogue_initializes_once_and_preserves_existing_rooms(web_session, monkeypatch):

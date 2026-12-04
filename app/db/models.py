@@ -225,6 +225,7 @@ class Lease(TimestampMixin, Base):
     )
     start_date: Mapped[date | None] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date)
+    end_reminded_for: Mapped[date | None] = mapped_column(Date)
     status: Mapped[enums.LeaseStatus] = mapped_column(
         _enum(enums.LeaseStatus, "lease_status"), nullable=False, default=enums.LeaseStatus.active
     )
@@ -431,6 +432,7 @@ class Notification(TimestampMixin, Base):
     related_charge_id: Mapped[int | None] = mapped_column(ForeignKey("charges.id", ondelete="SET NULL"))
     related_payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id", ondelete="SET NULL"))
     related_task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
+    related_lease_id: Mapped[int | None] = mapped_column(ForeignKey("leases.id", ondelete="SET NULL"))
     status: Mapped[enums.NotifStatus] = mapped_column(
         _enum(enums.NotifStatus, "notif_status"), nullable=False, default=enums.NotifStatus.queued
     )
