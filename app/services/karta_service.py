@@ -10,7 +10,7 @@ import json
 import re
 from collections import defaultdict
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from html import escape
 from functools import lru_cache
 from pathlib import Path
@@ -327,14 +327,17 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
                 if rented and all(room["rent_fact"] is not None for room in rented) else None)
         fact_rate = karta.fact_rate({"fact_area": area, "rent_fact": rent})
         rate_records = [aggregate] if aggregate and aggregate["rate"] is not None else individual
-        rates = {Decimal(room["rate"]) for room in rate_records if room["rate"] is not None}
+        rates = [Decimal(room["rate"]) for room in rate_records if room["rate"] is not None]
+        rate_varies = saved_rate is None and len(set(rates)) > 1
         rate = saved_rate
-        if rate is None and len(rates) == 1 and all(room["rate"] is not None for room in rate_records):
+        if rate_varies:
+            rate = str((sum(rates) / len(rates)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+        elif rate is None and rates and len(rates) == len(rate_records):
             if (rate_records is individual and not unbound_contours) or (
                 aggregate_area is not None and area is not None and Decimal(aggregate_area) == Decimal(area)
                 and rate_records is not individual
             ):
-                rate = str(next(iter(rates)))
+                rate = str(rates[0])
         tenants = dict.fromkeys(tenant for room in rented for tenant, _ in by_premises[room["id"]])
         summaries[key] = {
             "area": area,
@@ -343,10 +346,13 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
             "rent_fact": str(rent) if rent is not None else None,
             "fact_rate": str(fact_rate) if fact_rate is not None else None,
             "rate": rate,
-            "rate_varies": saved_rate is None and len(rates) > 1,
+            "rate_varies": rate_varies,
         }
         if aggregate and not individual:
             summaries[key]["status"] = aggregate["status"]
+        elif not (aggregate and aggregate["tenants"]) and any(room["status"] == "busy" for room in individual):
+            if any(room["status"] in {"free", "notready", "closed", "tech", "build"} for room in individual):
+                summaries[key]["status"] = "partial"
     return summaries
 
 async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:

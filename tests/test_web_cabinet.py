@@ -442,6 +442,15 @@ async def test_litera_rate_uses_only_saved_areas_after_room_transfer(web_session
     assert data["litera_summaries"]["И5"]["fact_rate"] == "335.20"
     assert data["litera_summaries"]["И4"]["area"] is None
     assert next(row for row in data["rooms"] if row["id"] == first.id)["fact_rate"] == "1796.41"
+    second.asking_rate = third.asking_rate = Decimal("200")
+    second.readiness = third.readiness = "ready"
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    summary = data["litera_summaries"]["И5"]
+    assert summary["rate"] == "400.00" and summary["rate_varies"]
+    assert summary["fact_rate"] == "335.20"
+    assert summary["status"] == "partial"
+    assert {row["status"] for row in data["rooms"]} == {"busy", "free"}
 
 
 def test_map_reconciliation_checks_all_literas_without_splitting_aggregate_records():

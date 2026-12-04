@@ -246,7 +246,7 @@ async def map_litera(request):
         rate = summary.get("rate")
         rate_text = f"{rate.replace('.', ',')} ₽/м²" if rate is not None else "Не указана"
         if summary.get("rate_varies"):
-            rate_text = "Разные ставки"
+            rate_text += " (разные)"
         state = profiles.get(key, {}).get("parameters", {}).get("state")
         rooms = " • ".join(sorted(members[key], key=alphabetical))
         rows.append((name, state or "Не указано", area_text, fact_rate_text, rate_text, rooms or "Нет помещений"))
