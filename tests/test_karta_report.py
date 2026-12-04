@@ -472,3 +472,25 @@ async def test_missing_or_ambiguous_area_does_not_invent_fact_rate(session, land
     html, _ = await karta_service.render_html(session, landlord.id)
     assert "Первый" in html.decode() and "Второй" in html.decode()
     assert "не рассчитана" in html.decode()
+
+
+async def test_live_room_and_occupancy_move_with_litera(session, landlord):
+    room = await _lease(session, landlord.id, litera="Д", label="Склад & офис", rent="7000")
+    await directory_service.update_premises_field(session, room.id, "area", "21.4")
+    await session.flush()
+    initial, _ = await karta_service.build_data(session, landlord.id)
+    previous = {item["id"]: item for item in initial}
+    assert previous["Д"]["db_rooms"][0]["label"] == "Склад & офис"
+    assert previous["Д"]["db_rooms"][0]["area"] == "21.4"
+    assert previous["Д"]["status"] == "busy"
+
+    await directory_service.update_premises_field(session, room.id, "litera", "К3")
+    await session.flush()
+    moved, _ = await karta_service.build_data(session, landlord.id)
+    current = {item["id"]: item for item in moved}
+    assert not current["Д"]["db_rooms"]
+    assert current["Д"]["status"] == "unknown"
+    assert current["К3"]["db_rooms"][0]["occupied"]
+    assert current["К3"]["status"] == "busy"
+    html, _ = await karta_service.render_html(session, landlord.id)
+    assert "Склад &amp; офис" in html.decode()

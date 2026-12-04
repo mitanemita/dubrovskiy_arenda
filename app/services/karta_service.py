@@ -63,12 +63,19 @@ async def _krasnodar_by_litera(session: AsyncSession, landlord_id: int) -> dict[
         if not p.litera:
             continue
         r = result.setdefault(_key(p.litera), {
-            "litera": p.litera, "tenants": [], "rent": Decimal(0), "uncertain": False,
+            "litera": p.litera, "tenants": [], "rooms": [], "rent": Decimal(0), "uncertain": False,
             "rates": [], "readiness": [], "total_area": Decimal(0), "area_known": True,
             "rent_area": Decimal(0), "rent_area_known": True,
         })
         leases = by_premises.get(p.id, [])
         r["readiness"].append(p.readiness)
+        r["rooms"].append({
+            "label": p.label,
+            "area": str(p.area) if p.area is not None and p.area > 0 else None,
+            "tenants": ", ".join(dict.fromkeys(tenant for tenant, _ in leases)),
+            "readiness": p.readiness,
+            "occupied": bool(leases) or p.is_occupied,
+        })
         r["rates"].append(p.asking_rate)
         if p.area is None or p.area <= 0:
             r["area_known"] = False
@@ -113,6 +120,7 @@ async def build_data(session: AsyncSession, landlord_id: int) -> tuple[list[dict
         # Описания и цены из шаблона не являются текущими данными учёта.
         for field in ("tenant", "rent_fact", "rate", "ready", "kind", "badge"):
             item.pop(field, None)
+        item["db_rooms"] = info["rooms"] if info else []
         item["db_area"] = None
         item["fact_area"] = None
         item["ready"] = "Не указана"

@@ -11,12 +11,12 @@ from app.config import get_settings
 from app.db.base import async_session_factory
 from app.services import directory_service, expense_service, karta_service, report_service, task_service
 from app.web import directory as directory_forms, finance as finance_forms, payments, settings, tasks
-from app.web.auth import Auth, CapacityExceeded, COOKIE, Submissions, LOGIN_COOKIE, LOGIN_TTL, SESSION_TTL
+from app.web.auth import Auth, CapacityExceeded, COOKIE, Submissions, SESSION_TTL
 from app.web.keys import digest_key, key_owner
 from app.web.pages import e, login, page
 
 ASSETS = Path(__file__).with_name("assets")
-PUBLIC_ROUTES = {"app-login", "app-login-submit", "app-confirm", "app-manifest", "app-asset"}
+PUBLIC_ROUTES = {"app-login", "app-login-submit", "app-manifest", "app-asset"}
 
 
 def month(request):
@@ -52,8 +52,8 @@ async def dashboard(request):
     unread = await task_service.count_task_notifications(db, landlord)
     return page("Обзор", f"""<div class="section-head"><h1>Обзор</h1><a href="/app/tasks/inbox">Напоминания ({unread})</a></div>
 <div class="stack">{stats(summary)}<section class="panel"><h2>Рабочие разделы</h2>
-<div class="grid"><a href="/app/tasks">Задачи</a><a href="/app/finance">Учёт и финансы</a>
-<a href="/app/directory">Справочники</a><a href="/app/map">Карта базы</a></div></section></div>""", signed_in=True)
+<div class="grid quick-links"><a href="/app/finance/contracts">Отметить оплату</a><a href="/app/tasks">Открыть задачи</a>
+<a href="/app/finance">Расходы и показания</a><a href="/app/map">Посмотреть карту</a></div></section></div>""", signed_in=True)
 
 
 async def finance(request):
@@ -71,13 +71,14 @@ async def finance(request):
         ("Электричество", ("Помещение", "Показания", "Расход", "Начислено", "Оплачено"),
          ((x["premises"], "Есть" if x["has_reading"] else "Нет", x["consumption"], x["charged"], x["paid"]) for x in electricity)),
     ]
-    blocks = "".join(f'<section class="panel"><h2>{title}</h2>{table(head, rows)}</section>' for title, head, rows in reports)
+    blocks = "".join(f'<details class="panel" open><summary>{title}</summary>{table(head, rows)}</details>'
+                     for title, head, rows in reports)
     if expenses:
         links = "".join(f'<li><a href="/app/finance/correct/expense/{x.id}">{finance_forms.EXPENSES[x.category]} · {x.amount} ₽</a></li>' for x in expenses)
         blocks += f'<section class="panel"><h2>Корректировки расходов</h2><ul>{links}</ul></section>'
     return page("Финансы", f"""<div class="section-head"><h1>Учёт и финансы</h1>
-<form method="get"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
-<button>Показать</button></form><a class="button" href="/app/finance/contracts">Оплаты по договорам</a></div><div class="stack">{stats(summary)}{await finance_forms.forms(request, period)}{blocks}</div>""", signed_in=True)
+<form method="get" class="month-picker"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
+<button>Показать</button></form><a class="button" href="/app/finance/contracts?month={period:%Y-%m}">Оплаты по договорам</a></div><div class="stack">{stats(summary)}{await finance_forms.forms(request, period)}{blocks}</div>""", signed_in=True)
 
 
 async def directory(request):
@@ -102,7 +103,7 @@ async def directory(request):
     blocks = []
     for title, kind, rows in sections:
         items = "".join(
-            f'<li><a href="/app/directory/{kind}/{item_id}">{e(label)}</a> <span class="muted">{e(detail)}</span></li>'
+            f'<li data-search-item><a href="/app/directory/{kind}/{item_id}">{e(label)}</a> <span class="muted">{e(detail)}</span></li>'
             for item_id, label, detail in rows
         )
         filters = '<p><a href="?occupancy=all">Все</a> · <a href="?occupancy=free">Свободные</a> · <a href="?occupancy=occupied">Занятые</a></p>' if kind == "premises" else ""
@@ -110,11 +111,13 @@ async def directory(request):
                       f'<a href="/app/directory/{kind}/new">Добавить</a></section>')
     return page("Справочники", f'<div class="section-head"><h1>Справочники</h1>'
                 f'<a href="/app/directory/landlord/new">Реквизиты арендодателя</a></div>'
-                f'<div class="grid">{"".join(blocks)}</div>', signed_in=True)
+                f'<div class="stack" data-filter-scope><label class="search">Поиск по справочникам'
+                f'<input type="search" data-filter placeholder="Помещение, договор или арендатор"></label>'
+                f'<div class="grid">{"".join(blocks)}</div></div>', signed_in=True)
 
 
 async def map_page(request):
-    return page("Карта базы", '<h1>Карта базы</h1><iframe title="План помещений" src="/app/map/plan" sandbox="allow-scripts"></iframe>', signed_in=True)
+    return page("Карта базы", '<div class="section-head"><h1>Карта базы</h1><a href="/app/directory" class="button secondary">Помещения и литеры</a></div><iframe title="План помещений" src="/app/map/plan" sandbox="allow-scripts"></iframe>', signed_in=True)
 
 
 async def map_plan(request):
@@ -122,7 +125,7 @@ async def map_plan(request):
     return web.Response(body=html, content_type="text/html", charset="utf-8")
 
 
-def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, landlord_id, operator_id, is_admin, delivery_url):
+def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, landlord_id, operator_id, is_admin, key_url=""):
     url = urlsplit(public_url)
     origin = f"{url.scheme}://{url.netloc}"
     secure = url.scheme == "https"
@@ -169,11 +172,6 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         response.headers["X-Frame-Options"] = "SAMEORIGIN" if request.path == "/app/map/plan" else "DENY"
         return response
 
-    def login_state(token, error=""):
-        pending = auth.pending(token)
-        link = delivery_url(pending.delivery_token) if pending else ""
-        return login(error, url=link)
-
     async def login_start(request):
         data = await request.post()
         digest = digest_key(str(data.get("access_key", "")).strip())
@@ -182,45 +180,26 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
             async with async_session_factory() as db:
                 employee_id = await key_owner(db, digest)
         if employee_id is None or not await is_allowed(employee_id):
-            return login("Ключ не подходит. Проверьте его или получите новый.")
-        token = auth.begin(employee_id, digest)
-        response = login_state(token)
-        response.set_cookie(LOGIN_COOKIE, token, max_age=LOGIN_TTL, secure=secure, httponly=True, samesite="Strict", path="/app/")
-        return response
-
-    async def login_finish(request):
-        token = request.cookies.get(LOGIN_COOKIE, "")
-        pending = auth.pending(token)
-        if pending is None:
-            return login("Время подтверждения истекло. Начните вход заново.")
-        data = await request.post()
-        code = str(data.get("code", "")).strip()
-        if not re.fullmatch(r"[0-9]{6}", code) or not await is_allowed(pending.employee_id):
-            return login_state(token, "Проверьте одноразовый код.")
+            return login("Ключ не подходит. Проверьте его или получите новый.", key_url=key_url)
+        # За время проверки доступа сотрудник мог перевыпустить ключ.
         async with async_session_factory() as db:
-            owner = await key_owner(db, pending.key_digest) if pending.key_digest is not None else None
-        if owner != pending.employee_id:
-            return login("Ключ изменился. Начните вход с новым ключом.")
-        session = auth.finish(token, code)
-        if session is None:
-            if pending.attempts >= 5:
-                return login("Попытки исчерпаны. Начните вход заново.")
-            return login_state(token, "Проверьте одноразовый код.")
+            if await key_owner(db, digest) != employee_id:
+                return login("Ключ изменился. Введите новый ключ.", key_url=key_url)
+        auth.close_session(request.cookies.get(COOKIE, ""))
+        session = auth.open_session(employee_id)
         response = web.HTTPSeeOther("/app/")
-        response.del_cookie(LOGIN_COOKIE, path="/app/")
-        old = request.cookies.get(COOKIE, "")
-        auth.sessions.pop(old, None)
-        response.set_cookie(COOKIE, session, max_age=SESSION_TTL, secure=secure, httponly=True, samesite="Strict", path="/app/")
+        response.set_cookie(COOKIE, session, max_age=SESSION_TTL, secure=secure, httponly=True,
+                            samesite="Strict", path="/app/")
         return response
 
     async def logout(request):
-        auth.sessions.pop(request.cookies.get(COOKIE, ""), None)
+        auth.close_session(request.cookies.get(COOKIE, ""))
         response = web.HTTPSeeOther("/app/login")
         response.del_cookie(COOKIE, path="/app/")
         return response
 
     async def login_page(request):
-        return login()
+        return login(key_url=key_url)
 
     async def home_redirect(request):
         return web.HTTPSeeOther("/app/")
@@ -238,7 +217,6 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         web.get("/app", home_redirect),
         web.get("/app/login", login_page, name="app-login"),
         web.post("/app/login", login_start, name="app-login-submit"),
-        web.post("/app/confirm", login_finish, name="app-confirm"),
         web.get("/app/manifest.webmanifest", manifest, name="app-manifest"),
         web.get(r"/app/assets/{file:app\.css|app\.js|icon-(192|512)\.png}", asset, name="app-asset"),
         web.post("/app/logout", logout),
@@ -246,6 +224,7 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         web.get("/app/tasks", tasks.index),
         web.post("/app/tasks", tasks.save),
         web.post("/app/tasks/bulk", tasks.bulk),
+        web.post("/app/tasks/complete", tasks.complete_selected),
         web.get("/app/tasks/inbox", tasks.inbox),
         web.post("/app/tasks/inbox", tasks.read_inbox),
         web.post(r"/app/tasks/inbox/{id:[0-9]{1,10}}", tasks.read_one),
@@ -254,6 +233,7 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         web.post(r"/app/tasks/{id:[0-9]{1,10}}/action", tasks.action),
         web.get("/app/finance", finance),
         web.get("/app/finance/contracts", payments.contract_index),
+        web.post("/app/finance/contracts/batch", payments.record_selected),
         web.get(r"/app/finance/contracts/{id:[0-9]{1,10}}", payments.contract),
         web.post(r"/app/finance/contracts/{id:[0-9]{1,10}}", payments.record),
         web.get(r"/app/finance/correct/{kind:charge|expense}/{id:[0-9]{1,10}}", payments.correction),

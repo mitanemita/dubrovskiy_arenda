@@ -225,6 +225,14 @@ def render_info(item: dict, floor: int) -> str:
             name = f"Помещение {n}" + (f" ({'; '.join(extra)})" if extra else "")
             lis.append(f"<li><span>{_e(name)}</span><span>{_num(_dec(r.get('area')) or Decimal(0), 2)} м²</span></li>")
         out.append('<ul class="rooms">' + "".join(lis) + "</ul>")
+    if item.get("db_rooms"):
+        out.append('<h3>Помещения в учёте</h3><ul class="rooms">')
+        for room in item["db_rooms"]:
+            area = _dec(room["area"])
+            occupancy = room["tenants"] or ("Занято" if room["occupied"] else "Свободно")
+            area_text = f"{_num(area, 2)} м² · " if area is not None else ""
+            out.append(f'<li><span>{_e(room["label"])}</span><span>{_e(area_text + occupancy)}</span></li>')
+        out.append("</ul>")
     for f in ("state", "comm", "doors", "purpose", "look"):
         if item.get(f) not in (None, ""):
             out.append(_row(f, ROW_LABEL[f], item[f]))

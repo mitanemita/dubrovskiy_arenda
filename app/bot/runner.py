@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 import asyncio
-import re
 from urllib.parse import urlsplit
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.filters import Command, CommandStart
-from aiogram.filters.command import CommandObject
 from aiogram.types import BotCommand, ErrorEvent, Message
 from sqlalchemy import select
 
@@ -25,9 +23,6 @@ from app.version import version_line
 from app.web.auth import Auth
 from app.web.keys import issue_key
 from app.web.server import mount
-
-_WEB_LOGIN = re.compile(r"web_([A-Za-z0-9_-]{32})")
-
 
 def build_bot() -> Bot:
     return Bot(
@@ -61,15 +56,6 @@ def build_dispatcher(auth: Auth | None) -> Dispatcher:
                 )
                 await session.commit()
             auth.revoke(employee_id)
-
-    @router.message(CommandStart(deep_link=True, magic=F.args.regexp(_WEB_LOGIN.pattern)))
-    async def web_login(message: Message, command: CommandObject) -> None:
-        token = _WEB_LOGIN.fullmatch(command.args or "")
-        code = auth.issue_code(token[1], message.from_user.id) if auth and token and message.from_user else None
-        if code is None:
-            await message.answer("Запрос на вход недействителен. Начните вход в браузере.")
-            return
-        await message.answer(f"Код для входа в кабинет: <code>{code}</code>\nВведите его на странице входа.")
 
     @router.message(CommandStart())
     async def start_help(message: Message) -> None:
@@ -111,11 +97,8 @@ async def run() -> None:
                     async def operator_id(session, employee_id):
                         return await session.scalar(select(User.id).where(User.tg_id == employee_id))
 
-                    def delivery_url(token: str) -> str:
-                        return f"https://t.me/{username}?start=web_{token}"
-
                     mount(web_app, auth, public_url, is_allowed=is_allowed, landlord_id=landlord_id,
-                          operator_id=operator_id, is_admin=is_admin, delivery_url=delivery_url)
+                          operator_id=operator_id, is_admin=is_admin, key_url=f"https://t.me/{username}" if username else "")
                     web_runner = await karta_web.start(web_app)
                     if web_runner is None:
                         auth = None

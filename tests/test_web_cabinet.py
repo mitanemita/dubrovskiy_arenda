@@ -5,6 +5,8 @@ from decimal import Decimal
 import os
 import re
 
+from multidict import MultiDict
+
 import pytest_asyncio
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -12,10 +14,10 @@ from sqlalchemy import select
 
 from app.db.base import async_session_factory
 from app.db.enums import ExpenseCategory, OrgType
-from app.db.models import Adjustment, Charge, Expense, Landlord, Payment
+from app.db.models import Adjustment, Charge, Expense, Landlord, Payment, Task
 from app.services import directory_service
 from app.web import server
-from app.web.auth import Auth, COOKIE, LOGIN_COOKIE
+from app.web.auth import Auth, COOKIE
 from app.web.keys import issue_key
 
 
@@ -71,9 +73,10 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
     await session.commit()
     app = web.Application()
     server.mount(app, auth, "http://localhost", is_allowed=allow, landlord_id=landlord_id,
-                 operator_id=operator_id, is_admin=non_admin, delivery_url=lambda token: "/")
+                 operator_id=operator_id, is_admin=non_admin)
     headers = {"Origin": "http://localhost"}
-    path = f"/app/finance/contracts/{lease.id}"
+    lease_id = lease.id
+    path = f"/app/finance/contracts/{lease_id}"
     async with TestClient(TestServer(app)) as client:
         login_page = await client.get("/app/login")
         assert login_page.headers["Referrer-Policy"] == "same-origin"
@@ -81,27 +84,14 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
             blocked = await client.post("/app/login", headers={"Origin": origin},
                                         data={"access_key": old_key}, allow_redirects=False)
             assert blocked.status == 403
-            assert LOGIN_COOKIE not in blocked.cookies
+            assert COOKIE not in blocked.cookies
         rejected = await client.post("/app/login", headers=headers, data={"access_key": "123"})
-        assert LOGIN_COOKIE not in rejected.cookies
-        started = await client.post("/app/login", headers=headers, data={"access_key": old_key})
-        old_browser = started.cookies[LOGIN_COOKIE].value
-        delivery = auth.pending(old_browser).delivery_token
-        assert auth.issue_code(delivery, 456) is None
-        old_code = auth.issue_code(delivery, 123)
-
+        assert COOKIE not in rejected.cookies
         key = await issue_key(session, 123)
         await session.commit()
-        stale = await client.post("/app/confirm", headers={**headers, "Cookie": f"{LOGIN_COOKIE}={old_browser}"},
-                                  data={"code": old_code}, allow_redirects=False)
-        assert COOKIE not in stale.cookies
         rejected = await client.post("/app/login", headers=headers, data={"access_key": old_key})
-        assert LOGIN_COOKIE not in rejected.cookies
-        started = await client.post("/app/login", headers=headers, data={"access_key": key})
-        browser = started.cookies[LOGIN_COOKIE].value
-        code = auth.issue_code(auth.pending(browser).delivery_token, 123)
-        signed_in = await client.post("/app/confirm", headers={**headers, "Cookie": f"{LOGIN_COOKIE}={browser}"},
-                                      data={"code": code}, allow_redirects=False)
+        assert COOKIE not in rejected.cookies
+        signed_in = await client.post("/app/login", headers=headers, data={"access_key": key}, allow_redirects=False)
         assert signed_in.status == 303
         credential = signed_in.cookies[COOKIE].value
         headers["Cookie"] = f"{COOKIE}={credential}"
@@ -128,3 +118,24 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         assert correction.status == 303
         assert (await session.scalar(select(Adjustment))).reason == "Уточнение"
         assert (await client.post("/app/settings/reset", headers=headers, data={})).status == 403
+
+        tasks = [Task(landlord_id=owner_id, title=title) for title in ("Одна", "Две")]
+        session.add_all(tasks)
+        await session.commit()
+        task_list = await client.get("/app/tasks", headers=headers)
+        assert 'id="task-workspace"' in await task_list.text()
+        completed = await client.post("/app/tasks/complete", headers=headers,
+                                      data=MultiDict(("task", str(task.id)) for task in tasks),
+                                      allow_redirects=False)
+        assert completed.status == 303
+        assert all(task.status.value == "done" for task in tasks)
+
+        queue = await client.get("/app/finance/contracts?month=2025-02", headers=headers)
+        assert queue.status == 200
+        queue_html = await queue.text()
+        assert 'id="payment-workspace"' in queue_html
+        batch_key = re.search(r'name="submission" value="([^"]+)"', queue_html)[1]
+        selected = await client.post("/app/finance/contracts/batch", headers=headers, allow_redirects=False,
+                                     data={"rent": f"{lease_id}:1000.00", "month": "2025-02", "submission": batch_key})
+        assert selected.status == 303
+        assert len((await session.scalars(select(Payment))).all()) == 2

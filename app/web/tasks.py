@@ -20,7 +20,7 @@ def task_form(task=None):
         for key, name in PRIORITIES.items()
     )
     action = f"/app/tasks/{task.id}" if task else "/app/tasks"
-    return f"""<form method="post" action="{action}">
+    return f"""<form method="post" action="{action}" data-inline>
 <label>Название<input name="title" value="{e(task.title if task else '')}" required maxlength="500"></label>
 <label>Описание<textarea name="description" rows="3" maxlength="4000">{e(task.description if task else '')}</textarea></label>
 <div class="grid"><label>Исполнитель<input name="assignee" value="{e(task.assignee if task else '')}" maxlength="64"></label>
@@ -30,26 +30,33 @@ def task_form(task=None):
 
 
 def render_tasks(items, *, done: bool, unread: int):
-    heading = "Выполнена" if done else "Срок"
-    rows = "".join(
-        f"""<tr><td><a href="/app/tasks/{task.id}">{e(task.title)}</a></td><td>{e(task.assignee or "Общая")}</td>
-        <td>{PRIORITIES[task.priority]}</td><td>{e(task_date(task, done))}</td></tr>"""
-        for task in items
-    )
-    table = (
-        '<div class="table-wrap"><table><thead><tr><th>Задача</th><th>Исполнитель</th><th>Приоритет</th>'
-        f'<th>{heading}</th>'
-        f'</tr></thead><tbody>{rows}</tbody></table></div>' if rows else '<p class="muted">Здесь пока нет задач.</p>'
-    )
-    create = "" if done else f'''<details class="panel"><summary>Новая задача</summary>{task_form()}</details>
-<details class="panel"><summary>Добавить список задач</summary><form method="post" action="/app/tasks/bulk">
-<label>По одной задаче на строку<textarea name="lines" rows="6" maxlength="12000" required></textarea></label>
-<p>В конце строки можно указать приоритет 1–3 или срок в формате ДД.ММ.ГГГГ.</p>
-<button>Добавить задачи</button></form></details>'''
+    rows = []
+    for task in items:
+        check = (f'<input type="checkbox" name="task" form="task-selection" value="{task.id}" '
+                 f'aria-label="Выбрать: {e(task.title)}">' if not done else "")
+        rows.append(f"""<article class="list-item" data-search-item>
+<span>{check}</span><details id="task-{task.id}"><summary>{e(task.title)}
+<span class="metadata">{e(task.assignee or 'Общая')} · {PRIORITIES[task.priority]} · {e(task_date(task, done))}</span></summary>
+<div class="detail-body stack">{task_form(task)}
+<form method="post" action="/app/tasks/{task.id}/action" data-inline data-confirm="Удалить задачу?">
+<button class="secondary" name="action" value="delete">Удалить задачу</button></form></div></details></article>""")
+    create = "" if done else f'''<div class="grid">
+<details class="panel"><summary>Новая задача</summary>{task_form()}</details>
+<details class="panel"><summary>Добавить список задач</summary><form method="post" action="/app/tasks/bulk" data-inline>
+<label>По одной задаче на строку<textarea name="lines" rows="5" maxlength="12000" required></textarea></label>
+<p class="muted">В конце строки можно указать приоритет 1–3 или срок ДД.ММ.ГГГГ.</p>
+<button>Добавить задачи</button></form></details></div>'''
+    selection = "" if done or not rows else """
+<form id="task-selection" method="post" action="/app/tasks/complete" class="toolbar" data-inline data-selection>
+<button>Завершить выбранные</button><output></output></form>"""
     return page("Задачи", f"""
-<div class="section-head"><h1>Задачи</h1><a href="/app/tasks/inbox">Напоминания ({unread})</a></div>
-<div class="stack"><div><a href="/app/tasks">В работе</a> · <a href="/app/tasks?view=done">Выполненные</a></div>
-{create}<section class="panel">{table}</section></div>""", signed_in=True)
+<div class="section-head"><h1>Задачи</h1><a class="button secondary" href="/app/tasks/inbox">Напоминания · {unread}</a></div>
+<div class="stack" id="task-workspace" data-inline-region><div class="tabs">
+<a href="/app/tasks" {'' if done else 'aria-current="page"'}>В работе</a>
+<a href="/app/tasks?view=done" {'aria-current="page"' if done else ''}>Выполненные</a></div>
+{create}<section class="panel"><div class="toolbar">
+<label class="search">Поиск задач<input type="search" data-filter placeholder="Название или исполнитель"></label>
+{selection}</div>{''.join(rows) or '<p class="muted">В этом списке пока нет задач.</p>'}</section></div>""", signed_in=True)
 
 
 async def index(request):
@@ -125,11 +132,12 @@ async def save(request):
         await task_service.create_task(db, landlord_id=request["landlord"], title=title, priority=priority,
                                        description=description, assignee=assignee, due_date=due, created_by_id=user_id, today=today())
     await db.commit()
-    return web.HTTPSeeOther("/app/tasks")
+    return web.HTTPSeeOther("/app/tasks?view=done" if task and task.status == TaskStatus.done else "/app/tasks")
 
 
 async def action(request):
     task = await load_task(request, lock=True)
+    was_done = task.status == TaskStatus.done
     data = await request.post()
     db = request["db"]
     if data.get("action") == "done":
@@ -139,6 +147,27 @@ async def action(request):
         await task_service.delete_task(db, task.id)
     else:
         raise web.HTTPBadRequest()
+    await db.commit()
+    return web.HTTPSeeOther("/app/tasks?view=done" if was_done else "/app/tasks")
+
+
+async def complete_selected(request):
+    data = await request.post()
+    values = data.getall("task", [])
+    if not values or len(values) > 100 or any(not str(value).isascii() or not str(value).isdigit()
+                                               or len(str(value)) > 10 for value in values):
+        raise web.HTTPUnprocessableEntity(text="Выберите от одной до ста задач.")
+    ids = {int(value) for value in values}
+    if any(not 0 < task_id < 2**31 for task_id in ids):
+        raise web.HTTPUnprocessableEntity(text="Проверьте выбранные задачи.")
+    db = request["db"]
+    tasks = (await db.scalars(select(Task).where(Task.id.in_(ids), Task.landlord_id == request["landlord"])
+                             .order_by(Task.id).with_for_update())).all()
+    if len(tasks) != len(ids):
+        raise web.HTTPNotFound()
+    for task in tasks:
+        await task_service.mark_done(db, task.id)
+        await task_service.mark_task_notifications_read(db, task.id)
     await db.commit()
     return web.HTTPSeeOther("/app/tasks")
 

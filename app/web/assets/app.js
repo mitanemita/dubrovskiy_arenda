@@ -12,3 +12,121 @@ window.addEventListener('beforeinstallprompt', event => {
     };
 });
 window.addEventListener('appinstalled', () => { install.hidden = true; });
+
+const navLinks = [...document.querySelectorAll('.sidebar nav a')];
+const active = navLinks
+    .filter(link => link.pathname === '/app/' ? location.pathname === '/app/' :
+        location.pathname === link.pathname || location.pathname.startsWith(link.pathname + '/'))
+    .sort((a, b) => b.pathname.length - a.pathname.length)[0];
+if (active) {
+    active.setAttribute('aria-current', 'page');
+    if (matchMedia('(max-width: 760px)').matches) {
+        const nav = active.parentElement;
+        nav.scrollLeft = Math.max(0, active.offsetLeft - nav.clientWidth / 2);
+    }
+}
+
+const feedback = document.querySelector('#action-feedback');
+
+function showFeedback(message, error = false) {
+    feedback.textContent = message;
+    feedback.classList.toggle('notice', error);
+    feedback.hidden = false;
+}
+
+function refreshSelection(region) {
+    for (const form of region.querySelectorAll('[data-selection]')) {
+        const boxes = [...region.querySelectorAll('input[type="checkbox"]:checked')]
+            .filter(box => box.form === form);
+        form.querySelector('button').disabled = boxes.length === 0;
+        const output = form.querySelector('output');
+        const sum = boxes.reduce((total, box) => total + Number(box.dataset.cents || 0), 0);
+        output.textContent = sum ? `Выбрано: ${boxes.length} · ${(sum / 100).toLocaleString('ru-RU')} ₽` :
+            `Выбрано: ${boxes.length}`;
+    }
+}
+
+function applyFilter(input) {
+    const region = input.closest('[data-inline-region]') || input.closest('[data-filter-scope]');
+    const needle = input.value.toLocaleLowerCase().trim();
+    for (const row of region.querySelectorAll('[data-search-item]')) {
+        row.hidden = !row.textContent.toLocaleLowerCase().includes(needle);
+    }
+}
+
+document.addEventListener('input', event => {
+    if (event.target.matches('[data-filter]')) applyFilter(event.target);
+});
+document.addEventListener('change', event => {
+    const region = event.target.closest('[data-inline-region]');
+    if (region) refreshSelection(region);
+});
+document.querySelectorAll('[data-inline-region]').forEach(refreshSelection);
+
+document.addEventListener('toggle', async event => {
+    const detail = event.target;
+    if (!(detail instanceof HTMLDetailsElement) || !detail.open || !detail.dataset.paymentPanel) return;
+    const target = detail.querySelector('[data-panel-target]');
+    if (!target || target.dataset.loaded) return;
+    target.dataset.loaded = 'loading';
+    try {
+        const response = await fetch(detail.dataset.paymentPanel);
+        const html = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const panel = html.querySelector('[data-contract-content]');
+        if (!response.ok || !panel) throw new Error('Не удалось открыть карточку.');
+        target.replaceChildren(panel);
+        target.dataset.loaded = 'true';
+    } catch (error) {
+        delete target.dataset.loaded;
+        showFeedback(error.message, true);
+    }
+}, true);
+
+document.addEventListener('submit', async event => {
+    const form = event.target;
+    if (!form.matches('[data-inline]')) return;
+    const region = form.closest('[data-inline-region]');
+    if (!region || form.method !== 'post') return;
+    event.preventDefault();
+    if (form.dataset.busy || (form.dataset.confirm && !window.confirm(form.dataset.confirm))) return;
+    form.dataset.busy = 'true';
+    const details = [...region.querySelectorAll('details[open][id]')].map(detail => detail.id);
+    const filter = region.querySelector('[data-filter]')?.value || '';
+    try {
+        const body = new URLSearchParams(new FormData(form, event.submitter || undefined));
+        const response = await fetch(form.action, {method: 'POST', body});
+        let html = new DOMParser().parseFromString(await response.text(), 'text/html');
+        if (!response.ok) {
+            const error = html.querySelector('main [role="alert"], main h1')?.textContent ||
+                html.body.textContent.trim() || 'Не удалось сохранить данные.';
+            throw new Error(error);
+        }
+        if (new URL(response.url).pathname === '/app/login') {
+            location.assign(response.url);
+            return;
+        }
+        let fresh = html.getElementById(region.id);
+        if (!fresh && region.id === 'payment-workspace') {
+            const current = await fetch(location.href);
+            html = new DOMParser().parseFromString(await current.text(), 'text/html');
+            fresh = html.getElementById(region.id);
+        }
+        if (!fresh) throw new Error('Данные сохранены. Обновите страницу для просмотра.');
+        region.replaceWith(fresh);
+        for (const id of details) {
+            const expanded = fresh.querySelector('#' + CSS.escape(id));
+            if (expanded) expanded.open = true;
+        }
+        const search = fresh.querySelector('[data-filter]');
+        if (search && filter) {
+            search.value = filter;
+            applyFilter(search);
+        }
+        refreshSelection(fresh);
+        showFeedback('Изменения сохранены.');
+    } catch (error) {
+        showFeedback(error.message, true);
+    } finally {
+        delete form.dataset.busy;
+    }
+});
