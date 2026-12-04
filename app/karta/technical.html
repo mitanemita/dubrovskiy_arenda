@@ -6,9 +6,9 @@
 h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,input,select{font:inherit}button{cursor:pointer;border:1px solid #bdc9d8;border-radius:8px;background:white;padding:8px 12px}button.primary{background:#285fd0;color:white;border-color:#285fd0}button:disabled{opacity:.5;cursor:default}input,select{border:1px solid #a8b5c7;border-radius:6px;padding:8px;max-width:100%}
 .toolbar,.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,420px);gap:12px;margin-top:10px}.card{background:white;border:1px solid #dce2eb;border-radius:12px;padding:12px;min-width:0}.viewport{width:100%;overflow:auto}.viewport.enlarged{max-height:75vh}.stage{position:relative;width:100%;aspect-ratio:3276/3322;background:#fff}.stage.detail{width:2200px}.stage>svg{position:absolute;width:100%;height:100%;left:0;top:0}.stage a{cursor:pointer}.stage a[data-k] > polygon{opacity:0;pointer-events:none}.stage .lbl{display:none}.stage .f2{display:none}.stage.second .f1{display:none}.stage.second .f2{display:inline}.dynamic-label{font-size:34px;font-weight:700;text-anchor:middle;pointer-events:none;fill:#14243c}.generated-plans{display:grid;gap:12px}.litera-picker{display:flex;align-items:center;gap:8px}.litera-picker select{flex:1;min-width:0}.room{display:flex;align-items:center;gap:8px;border-top:1px solid #e4e8ee;padding:8px 0}.room label{flex:1}.room-area{display:flex;gap:6px;flex-wrap:wrap;padding:4px 0 10px}.room-area input{width:110px}.hint{color:#5d6877;font-size:13px}.error{color:#a82121}.status{min-height:1.5em}.selected{font-weight:600}.hidden{display:none}
 @media(max-width:800px){.columns{display:flex;flex-direction:column}.card{padding:10px}}
-.stage a.has-geometry polygon,.stage a.has-geometry:hover polygon{fill:#fff;fill-opacity:1}.stage polygon.map-room{fill-opacity:.92;stroke:#fff;stroke-width:4;cursor:pointer}.stage polygon.map-room:hover,.stage polygon.map-room:focus{stroke:#173d95;stroke-width:7}.room-label{fill:#14243c;font-size:20px;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.stage polygon.map-room{fill-opacity:1;stroke:#8794a5;stroke-width:2;cursor:pointer}.stage polygon.map-room:hover,.stage polygon.map-room:focus{stroke:#173d95;stroke-width:7}.room-label{fill:#14243c;font-size:20px;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .map-structure{fill:none;stroke:#475569;stroke-width:2;pointer-events:none}.structure-label{fill:#14243c;font-size:12px;font-weight:700;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:#edf1f5;stroke-width:3;pointer-events:none}
-.structure-background{fill:#fff;stroke:none;pointer-events:all}
+.structure-background{fill:#e2e8f0;stroke:none;pointer-events:all}
 .architectural-detail{fill:none;stroke:#35455b;stroke-width:3;stroke-linecap:square;stroke-linejoin:round;pointer-events:none}.architectural-detail-casing{fill:none;stroke:#fff;stroke-width:6;stroke-linecap:square;stroke-linejoin:round;pointer-events:none}
 .litera-outline{fill:none;stroke:#596d83;stroke-width:6;stroke-linejoin:round;pointer-events:none}.dynamic-plan-heading{margin:8px 0 0;font-weight:600}.plan-zoom{justify-self:start;padding:5px 9px}.dynamic-plan-image{border:1px solid #dce2eb;border-radius:8px}#geometry-warning{color:#a82121}
 .legend{display:flex;gap:6px 14px;flex-wrap:wrap;list-style:none;padding:0;margin:12px 0;font-size:13px}
@@ -11693,6 +11693,9 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
         const clip=node('clipPath',{id:id+'component-clip'});
         clip.appendChild(node('path',{d:component.path,'clip-rule':'evenodd'}));defs.appendChild(clip);
         plot=node('g',{'clip-path':'url(#'+id+'component-clip)'});planRoot.appendChild(plot);
+        const member = part[0].room || part[0].stair;
+        plot.appendChild(node('path',{d:component.path,fill:options.colorFor?.(member) || '#e2e8f0',
+          'fill-rule':'evenodd','pointer-events':'none'}));
       }
       // A clipped stair never colours an unassigned room even when its raw footprint overlaps one.
       for(const item of part.filter(v=>v.kind==='stair')) {
@@ -11709,7 +11712,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
           const clip=node('clipPath',{id:id+'clip-'+ci});clip.appendChild(node('path',{d:p,'clip-rule':'evenodd'}));defs.appendChild(clip);
           const g=node('g',{'clip-path':'url(#'+id+'clip-'+(ci++)+')'});layer.appendChild(g);layer=g;
         }
-        const background=node('path',{d:item.structure.footprint,fill:options.colorFor?.(item.stair) || '#fff',stroke:'#607087','stroke-width':3,'data-stair-id':item.stair.id});
+        const background=node('path',{d:item.structure.footprint,fill:options.colorFor?.(item.stair) || '#e2e8f0',stroke:'#607087','stroke-width':3,'data-stair-id':item.stair.id});
         if(onStairClick) {background.style.cursor='pointer';background.addEventListener('click',()=>onStairClick(item.stair,item.location));}
         layer.appendChild(background);
         let lineLayer=node('g',{'pointer-events':'none'});layer.appendChild(lineLayer);
@@ -11729,7 +11732,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       }
       const labels=[];
       for(const item of part.filter(v=>v.kind==='room')) {
-        const p=node('polygon',{points:item.geometry.points,fill:options.colorFor?.(item.room) || '#fff',stroke:'#596a80','stroke-width':3,'stroke-linejoin':'round','data-room-id':item.room.id});
+        const p=node('polygon',{points:item.geometry.points,fill:options.colorFor?.(item.room) || '#e2e8f0',stroke:'#596a80','stroke-width':3,'stroke-linejoin':'round','data-room-id':item.room.id});
         const duplicate = chosen.some(other => other.kind === 'room' && other.room.id !== item.room.id &&
           other.floor === item.floor && other.room.number === item.room.number);
         const text=(duplicate ? item.room.plan+' ' : '')+'№'+item.room.number;
@@ -11832,14 +11835,13 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
 
   const statuses = {
     busy: {label: 'Арендовано', color: '#b0c6e8'},
-    partial: {label: 'Частично арендовано', color: '#d3bce6'},
     occupied: {label: 'Занято', color: '#b5bacd'},
     free: {label: 'Свободно, готово к сдаче', color: '#b8d7c1'},
     notready: {label: 'Не готово к сдаче', color: '#e6cda3'},
     closed: {label: 'Не сдаётся', color: '#c6c8cf'},
     tech: {label: 'Техническое', color: '#d7dae0'},
     build: {label: 'Идёт стройка', color: '#e3baba'},
-    unknown: {label: 'Нет данных', color: '#ffffff'},
+    unknown: {label: 'Нет данных', color: '#e2e8f0'},
   };
   const readiness = {
     ready: 'Готово к сдаче', notready: 'Не готово к сдаче',
@@ -11854,8 +11856,13 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     return Object.hasOwn(statuses, status) ? status : 'unknown';
   }
 
+  function mapStatus(item) {
+    const summary = item.litera && literaSummaries[literaKey(item.litera)];
+    return recordStatus(summary?.status ?? item.status);
+  }
+
   function colorFor(item) {
-    return statuses[item.status].color;
+    return statuses[mapStatus(item)].color;
   }
 
   function withAssignments(item, data = {}, fallbackStatus = 'unknown') {
@@ -12029,6 +12036,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       }
     }
     currentDetailBoxes = detailBoxes;
+    const roomLayers = [];
+    const labelLayers = [];
     for (const anchor of stage.querySelectorAll('a[data-k]')) {
       const raw = anchor.dataset.k;
       const level = raw.startsWith('2') ? 2 : 1;
@@ -12040,6 +12049,10 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       const visibleRooms = shape ? found.filter(room => shape.rooms[String(room.number)]) : [];
 
       if (visibleRooms.length) {
+        const members = new Set(visibleRooms.map(room => literaKey(room.litera)));
+        const uniform = members.size === 1 && visibleRooms.every(room => mapStatus(room) === mapStatus(visibleRooms[0]));
+        boundary.style.fill = uniform ? colorFor(visibleRooms[0]) : statuses.unknown.color;
+        boundary.style.opacity = '1';
         const clipId = 'room-clip-' + index++;
         const clip = svgElement('clipPath', {id: clipId, class: 'generated-clip'});
         const pathFromPoints = points => 'M ' + points.trim().replace(/\s+/g, ' L ') + ' Z';
@@ -12054,13 +12067,14 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
         const labels = svgElement('g', {class: 'generated-layer'});
         for (const room of visibleRooms) {
           const geometry = shape.rooms[String(room.number)];
+          const status = mapStatus(room);
           const polygon = svgElement('polygon', {
             points: geometry.points, class: 'map-room', 'data-room-id': room.id,
-            tabindex: '0', role: 'button', 'data-status': room.status,
+            tabindex: '0', role: 'button', 'data-status': status,
             'aria-pressed': String(currentTarget?.item === room),
-            'aria-label': roomName(room) + ' · ' + (room.litera || 'литера не указана') + ' · ' + statuses[room.status].label,
+            'aria-label': roomName(room) + ' · ' + (room.litera || 'литера не указана') + ' · ' + statuses[status].label,
           });
-          polygon.style.fill = statuses[room.status].color;
+          polygon.style.fill = colorFor(room);
           const tooltip = svgElement('title');
           tooltip.textContent = polygon.getAttribute('aria-label');
           polygon.appendChild(tooltip);
@@ -12073,8 +12087,9 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
           label.style.fontSize = style.size + 'px';
           labels.appendChild(label);
         }
-        group.insertBefore(layer, group.querySelector('.lbl'));
-        group.insertBefore(labels, group.querySelector('.lbl'));
+        const floorGroup = anchor.closest('g.f' + level);
+        roomLayers.push([floorGroup, layer]);
+        labelLayers.push([floorGroup, labels]);
       }
       if (shape?.structures?.length) {
         const drawings = svgElement('g', {class: 'generated-layer', 'pointer-events': 'none'});
@@ -12160,6 +12175,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
         group.insertBefore(drawings, group.querySelector('.lbl'));
       }
     }
+    // Opaque room fills go above every footprint, including neighboring stair fills.
+    for (const [parent, layer] of [...roomLayers, ...labelLayers]) parent.appendChild(layer);
     for (const result of geometryResults) {
       for (const litera of result.literas) {
         const parent = svg.querySelector('g.f' + litera.floor);
@@ -12169,7 +12186,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
           layer.appendChild(svgElement('path', {d: part.path, class: 'litera-outline',
             'fill-rule': 'evenodd', 'data-litera': litera.key}));
         }
-        parent.insertBefore(layer, parent.querySelector('.lbl'));
+        parent.appendChild(layer);
       }
     }
     // Architectural marks live at fixed map coordinates, independent of the
@@ -12186,7 +12203,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
         layer.appendChild(svgElement('path', {d: detail.d, class: 'architectural-detail',
           'data-detail-kind': detail.type || 'other'}));
       }
-      parent.insertBefore(layer, parent.querySelector('.lbl'));
+      parent.appendChild(layer);
     }
   }
 
@@ -12218,7 +12235,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const dot = document.createElement('span');
     dot.className = 'status-dot';
     dot.style.backgroundColor = colorFor(item);
-    badge.append(dot, statuses[item.status].label);
+    badge.append(dot, statuses[mapStatus(item)].label);
     return badge;
   }
 
@@ -12267,8 +12284,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       ...(item.accountRecord ? [
         ['Адрес', item.address],
         ['Готовность', Object.hasOwn(readiness, item.readiness) && readiness[item.readiness]],
-        ['Статус аренды', item.status !== 'unknown' ? statuses[item.status].label :
-          item.occupied ? 'Занято, действующего договора нет' : unknown],
+        [item.litera ? 'Статус литеры' : 'Статус аренды', statuses[mapStatus(item)].label],
       ] : []),
     );
     rows.push(...literaFields.filter(([field]) => item.mapReference?.[field])
@@ -12298,7 +12314,6 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const line = document.createElement('p');
     line.textContent = 'Общая площадь: ' + displayAmount(summary?.area, 'м²', summary?.area_estimated);
     container.append(line);
-    if (summary?.status === 'partial') container.append(statusBadge(summary));
   }
 
   function renderRoomList(container, title, entries, buttonText, showRent = false) {

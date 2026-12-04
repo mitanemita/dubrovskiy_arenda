@@ -359,14 +359,17 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
             "rate": rate,
             "rate_varies": rate_varies,
         }
-        if aggregate and not individual:
-            summaries[key]["status"] = aggregate["status"]
-        elif contours[key]:
-            physical_statuses = {room["status"] for room in linked_by_contour.values()}
-            if unbound_contours:
-                physical_statuses.add("unknown")
-            if "busy" in physical_statuses and len(physical_statuses) > 1:
-                summaries[key]["status"] = "partial"
+        statuses = {room["status"] for room in entries}
+        if "busy" in statuses:
+            status = "busy"
+        elif "occupied" in statuses:
+            status = "occupied"
+        elif aggregate and aggregate["status"] != "unknown":
+            status = aggregate["status"]
+        else:
+            status = next((value for value in ("closed", "build", "notready", "free", "tech")
+                           if value in statuses), "unknown")
+        summaries[key]["status"] = status
         if from_rooms and any(room.get("area_estimated") for room in individual):
             summaries[key]["area_estimated"] = True
     return summaries
@@ -535,10 +538,10 @@ async def render_html(session: AsyncSession, landlord_id: int, *, now: datetime 
     summary = summarize(data, not_on_plan, now=now or datetime.now())
     summary["unassigned"] = await unassigned_count(session, landlord_id)
     out = karta.apply(html, data)
-    out = out.replace("</head>", "<style>.c-unknown{fill:#fff;stroke:#555;stroke-dasharray:20,12}</style></head>", 1)
+    out = out.replace("</head>", "<style>.c-unknown{fill:#e2e8f0;stroke:#64748b;stroke-dasharray:20,12}</style></head>", 1)
     out = out.replace('<span><i style="background:#d14b4b"></i>Стройка</span>',
                       '<span><i style="background:#d14b4b"></i>Стройка</span>'
-                      '<span><i style="background:#fff;border:1px dashed #555"></i>Нет данных</span>', 1)
+                      '<span><i style="background:#e2e8f0;border:1px dashed #64748b"></i>Нет данных</span>', 1)
     return out.encode("utf-8"), summary
 
 
@@ -551,7 +554,7 @@ def caption(summary: dict, *, link: bool = False) -> str:
         f"<b>🗺 Краснодар на {summary['now']:%d.%m.%Y %H:%M}</b>",
         f"🔵 Арендовано {c['busy']} · 🟢 свободно {c['free']} · 🟠 не готово {c['notready']}",
         f"⚫ Не сдаётся {c.get('closed', 0)} · ⚙️ техническое {c.get('tech', 0)} · 🔴 стройка {c.get('build', 0)}",
-        f"⚪ Нет подтверждённых данных: {c.get('unknown', 0)}",
+        f"Нет подтверждённых данных: {c.get('unknown', 0)}",
         f"💰 Фактическая рента: {rent} ₽" + (f" (нет суммы у {summary['no_rent']})" if summary["no_rent"] else ""),
     ]
     if summary["not_on_plan"]:
