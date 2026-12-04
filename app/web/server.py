@@ -1,4 +1,5 @@
 """Кабинет оператора на общем веб-сервере бота."""
+import asyncio
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -9,11 +10,12 @@ from aiohttp import web
 
 from app.config import get_settings
 from app.db.base import async_session_factory
+from app.karta.karta import STATUS_BADGE
 from app.services import directory_service, expense_service, karta_service, report_service, task_service
 from app.web import directory as directory_forms, finance as finance_forms, payments, settings, tasks
 from app.web.auth import Auth, CapacityExceeded, COOKIE, Submissions, SESSION_TTL
-from app.web.keys import digest_key, key_owner
-from app.web.pages import e, login, page
+from app.web.keys import consume_key, digest_key, key_owner
+from app.web.pages import alphabetical, e, login, page
 
 ASSETS = Path(__file__).with_name("assets")
 PUBLIC_ROUTES = {"app-login", "app-login-submit", "app-manifest", "app-asset"}
@@ -63,11 +65,15 @@ async def finance(request):
     debtors = await report_service.tenant_payment_status(db, landlord, period)
     electricity = await report_service.electricity_status(db, landlord, period)
     payments = await report_service.payments_by_premises(db, landlord, period)
+    expenses = sorted(expenses, key=lambda item: alphabetical(finance_forms.EXPENSES[item.category]))
+    payments = sorted(payments, key=lambda item: alphabetical(item["premises"]))
+    electricity = sorted(electricity, key=lambda item: alphabetical(item["premises"]))
+    debt_rows = sorted(debtors["rows"], key=lambda item: alphabetical(item["tenant"]))
     reports = [
         ("Расходы", ("Категория", "Сумма", "Описание"), ((finance_forms.EXPENSES[x.category], x.amount, x.description) for x in expenses)),
         ("Поступления по помещениям", ("Помещение", "Оплачено"), ((x["premises"], x["confirmed_total"]) for x in payments)),
         ("Договоры и задолженность", ("Арендатор", "Телефон", "Помещение", "Начислено", "Оплачено", "Долг", "Что не оплачено"),
-         ((x["tenant"], x["phone"], x["premises"], x["charged"], x["paid"], x["debt"], x["unpaid_detail"]) for x in debtors["rows"])),
+         ((x["tenant"], x["phone"], x["premises"], x["charged"], x["paid"], x["debt"], x["unpaid_detail"]) for x in debt_rows)),
         ("Электричество", ("Помещение", "Показания", "Расход", "Начислено", "Оплачено"),
          ((x["premises"], "Есть" if x["has_reading"] else "Нет", x["consumption"], x["charged"], x["paid"]) for x in electricity)),
     ]
@@ -95,26 +101,47 @@ async def directory(request):
         premises = [x for x in premises if bool(occupants.get(x.id) or x.is_occupied) == (occupancy == "occupied")]
     tenant_names = {x.id: x.name for x in tenants}
     sections = [
-        ("Помещения", "premises", ((x.id, premises_names[x.id], ", ".join(occupants.get(x.id, [])) or ("Занято" if x.is_occupied else "Свободно")) for x in premises)),
-        ("Арендаторы", "tenants", ((x.id, x.name, x.inn) for x in tenants)),
-        ("Договоры", "leases", ((x.id, x.contract_no, tenant_names.get(x.tenant_id)) for x in leases)),
-        ("Счётчики", "meters", ((meter.id, meter.label or meter.serial_no or name, name) for meter, name in meters)),
+        ("Арендаторы", "tenants", [(x.id, x.name, x.inn, "") for x in tenants]),
+        ("Договоры", "leases", [(x.id, x.contract_no, tenant_names.get(x.tenant_id), "") for x in leases]),
+        ("Помещения", "premises", [
+            (x.id, premises_names[x.id], ", ".join(sorted(occupants.get(x.id, []), key=alphabetical)),
+             karta_service.premises_status(x, bool(occupants.get(x.id))))
+            for x in premises
+        ]),
+        ("Счётчики", "meters", [(meter.id, meter.label or meter.serial_no or name, name, "") for meter, name in meters]),
     ]
+
+    def card(path, key, title, detail="", status=""):
+        badge = f'<span class="status-chip">{e(STATUS_BADGE[status])}</span>' if status else ""
+        metadata = f'<span class="metadata">{e(detail)}</span>' if detail else ""
+        style = f' data-room-status="{status}"' if status else ""
+        return (f'<article class="list-item directory-item" data-search-item{style}>'
+                f'<details id="directory-{key}" data-directory-panel="{path}">'
+                f'<summary>{e(title)} {badge}{metadata}</summary>'
+                f'<div class="detail-body" data-panel-target><a href="{path}">Открыть карточку</a></div>'
+                '</details></article>')
+
     blocks = []
     for title, kind, rows in sections:
-        items = "".join(
-            f'<li data-search-item><a href="/app/directory/{kind}/{item_id}">{e(label)}</a> <span class="muted">{e(detail)}</span></li>'
-            for item_id, label, detail in rows
-        )
-        filters = '<p><a href="?occupancy=all">Все</a> · <a href="?occupancy=free">Свободные</a> · <a href="?occupancy=occupied">Занятые</a></p>' if kind == "premises" else ""
-        blocks.append(f'<section class="panel"><h2>{title}</h2>{filters}<ul>{items}</ul>'
-                      f'<a href="/app/directory/{kind}/new">Добавить</a></section>')
-    return page("Справочники", f'<div class="section-head"><h1>Справочники</h1>'
-                f'<a href="/app/directory/landlord/new">Реквизиты арендодателя</a></div>'
-                f'<div class="stack" data-filter-scope><label class="search">Поиск по справочникам'
-                f'<input type="search" data-filter placeholder="Помещение, договор или арендатор"></label>'
-                f'<div class="grid">{"".join(blocks)}</div></div>', signed_in=True)
-
+        items = "".join(card(f"/app/directory/{kind}/{item_id}", f"{kind}-{item_id}", label, detail, status)
+                        for item_id, label, detail, status in sorted(rows, key=lambda row: alphabetical(row[1])))
+        filters = ""
+        if kind == "premises":
+            filters = '<nav class="tabs" aria-label="Занятость помещений">' + "".join(
+                f'<a href="?occupancy={key}" {"aria-current=page" if key == occupancy else ""}>{name}</a>'
+                for key, name in (("all", "Все"), ("free", "Свободные"), ("occupied", "Занятые"))
+            ) + '</nav>'
+        count = len(rows)
+        add = card(f"/app/directory/{kind}/new", f"{kind}-new", "Добавить")
+        opened = " open" if kind == "premises" or count < 10 else ""
+        blocks.append(f'<details class="panel" id="directory-section-{kind}"{opened}>'
+                      f'<summary>{title} · {count}</summary>{filters}{add}'
+                      f'{items or "<p>Записей пока нет.</p>"}</details>')
+    owner = card("/app/directory/landlord/new", "owner", "Реквизиты арендодателя")
+    return page("Справочники", '<div class="section-head"><h1>Справочники</h1></div>'
+                '<div class="stack" id="directory-workspace" data-inline-region><label class="search">Поиск по справочникам'
+                '<input type="search" data-filter placeholder="Помещение, договор, арендатор или счётчик"></label>'
+                f'{owner}{"".join(blocks)}</div>', signed_in=True)
 
 async def map_page(request):
     return page("Карта базы", '<div class="section-head"><h1>Карта базы</h1><a href="/app/directory" class="button secondary">Помещения и литеры</a></div><iframe title="План помещений" src="/app/map/plan" sandbox="allow-scripts"></iframe>', signed_in=True)
@@ -125,11 +152,12 @@ async def map_plan(request):
     return web.Response(body=html, content_type="text/html", charset="utf-8")
 
 
-def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, landlord_id, operator_id, is_admin, key_url=""):
+def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, landlord_id, operator_id, is_admin, key_url="", cleanup_key_messages=None):
     url = urlsplit(public_url)
     origin = f"{url.scheme}://{url.netloc}"
     secure = url.scheme == "https"
     submissions = Submissions()
+    login_lock = asyncio.Lock()
 
     @web.middleware
     async def cabinet(request, handler):
@@ -181,12 +209,16 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
                 employee_id = await key_owner(db, digest)
         if employee_id is None or not await is_allowed(employee_id):
             return login("Ключ не подходит. Проверьте его или получите новый.", key_url=key_url)
-        # За время проверки доступа сотрудник мог перевыпустить ключ.
-        async with async_session_factory() as db:
-            if await key_owner(db, digest) != employee_id:
-                return login("Ключ изменился. Введите новый ключ.", key_url=key_url)
-        auth.close_session(request.cookies.get(COOKIE, ""))
-        session = auth.open_session(employee_id)
+        async with login_lock:
+            auth.ensure_capacity(employee_id)
+            async with async_session_factory() as db:
+                messages = await consume_key(db, employee_id, digest)
+                if messages is None:
+                    return login("Ключ уже использован или заменён. Получите новый через /webkey.", key_url=key_url)
+                await db.commit()
+            session = auth.open_session(employee_id)
+        if cleanup_key_messages and messages.chat_id is not None:
+            await cleanup_key_messages(messages.chat_id, messages.command_message_id, messages.key_message_id)
         response = web.HTTPSeeOther("/app/")
         response.set_cookie(COOKIE, session, max_age=SESSION_TTL, secure=secure, httponly=True,
                             samesite="Strict", path="/app/")

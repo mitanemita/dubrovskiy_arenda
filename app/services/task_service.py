@@ -75,6 +75,7 @@ async def create_task(
     due_date: date | None = None,
     assignee: str | None = None,
     today: date | None = None,
+    default_due: bool = True,
 ) -> Task:
     """Создаёт задачу. Срок — из приоритета, либо явный (due_date, «на число»)."""
     today = today or date.today()
@@ -82,7 +83,7 @@ async def create_task(
         landlord_id=landlord_id,
         title=title,
         priority=priority,
-        due_date=due_date or due_from_priority(priority, today),
+        due_date=due_date if due_date is not None or not default_due else due_from_priority(priority, today),
         description=description,
         created_by_id=created_by_id,
         assignee=assignee,
@@ -91,7 +92,7 @@ async def create_task(
     return task
 
 
-async def set_due_date(session: AsyncSession, task_id: int, due_date: date) -> Task | None:
+async def set_due_date(session: AsyncSession, task_id: int, due_date: date | None) -> Task | None:
     """Переносит задачу на конкретную дату и сбрасывает флаги напоминаний."""
     task = await session.get(Task, task_id)
     if task is None:
@@ -149,6 +150,7 @@ async def create_tasks_from_lines(
     default_priority: TaskPriority = TaskPriority.medium,
     created_by_id: int | None = None,
     today: date | None = None,
+    default_due: bool = True,
 ) -> list[Task]:
     """Создаёт задачи из строк списка, где приоритет/дата указаны в конце строки."""
     tasks = []
@@ -159,7 +161,7 @@ async def create_tasks_from_lines(
         title, priority, due = parsed
         tasks.append(await create_task(
             session, landlord_id=landlord_id, title=title, priority=priority,
-            due_date=due, created_by_id=created_by_id, today=today,
+            due_date=due, created_by_id=created_by_id, today=today, default_due=default_due,
         ))
     return tasks
 
@@ -199,6 +201,7 @@ async def update_task(
     priority: TaskPriority | None = None,
     assignee=_UNSET,
     today: date | None = None,
+    recalculate_due: bool = True,
 ) -> Task | None:
     """Редактирование задачи. При смене приоритета срок и напоминания пересчитываются.
 
@@ -213,9 +216,10 @@ async def update_task(
         task.title = title
     if priority is not None and priority != task.priority:
         task.priority = priority
-        task.due_date = due_from_priority(priority, today or date.today())
-        task.remind_pre_sent = False
-        task.remind_due_sent = False
+        if recalculate_due:
+            task.due_date = due_from_priority(priority, today or date.today())
+            task.remind_pre_sent = False
+            task.remind_due_sent = False
     if assignee is not _UNSET:
         task.assignee = assignee
     return task

@@ -110,6 +110,9 @@ class WebAccessKey(Base):
 
     employee_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     key_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    chat_id: Mapped[int | None] = mapped_column(BigInteger)
+    command_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    key_message_id: Mapped[int | None] = mapped_column(BigInteger)
 
 
 

@@ -206,6 +206,15 @@ def _technical_bindings(room_ids, stair_ids):
     return rooms, stairs
 
 
+def premises_status(room: Premises, has_lease: bool) -> str:
+    if has_lease:
+        return "busy"
+    if room.is_occupied:
+        return "unknown"
+    return {"ready": "free", "notready": "notready", "closed": "closed",
+            "tech": "tech", "build": "build"}.get(room.readiness, "unknown")
+
+
 async def render_technical_html(session: AsyncSession, landlord_id: int) -> bytes:
     html, room_ids, stair_ids = _technical_template()
     room_bindings, stair_bindings = _technical_bindings(room_ids, stair_ids)
@@ -214,17 +223,11 @@ async def render_technical_html(session: AsyncSession, landlord_id: int) -> byte
         room_bindings = {}
     premises, by_premises = await _krasnodar_premises(session, landlord_id)
     data = {"rooms": [], "stairs": []}
-    ready_status = {
-        "ready": "free", "notready": "notready", "closed": "closed", "tech": "tech", "build": "build",
-    }
     bound = {room.map_contour_id for room in premises if room.map_contour_id}
-    if import_report is not None:
-        deferred = set(json.loads(import_report)["deferred"])
-        data["unresolved_count"] = len(deferred - bound)
     for room in premises:
         leases = by_premises.get(room.id, [])
         rents = [rent for _, rent in leases]
-        status = "busy" if leases else "unknown" if room.is_occupied else ready_status.get(room.readiness, "unknown")
+        status = premises_status(room, bool(leases))
         fallback = room_bindings.get(str(room.id))
         data["rooms"].append({
             "id": room.id,

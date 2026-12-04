@@ -19,7 +19,7 @@ from app.db.models import Adjustment, Charge, Expense, Landlord, Payment, Task
 from app.services import directory_service
 from app.web import server
 from app.web.auth import Auth, COOKIE
-from app.web.keys import issue_key
+from app.web.keys import issue_key, record_messages
 
 
 @pytest_asyncio.fixture
@@ -62,7 +62,7 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         yield session
 
     async def allow(employee_id):
-        return employee_id == 123
+        return employee_id in {123, 456}
 
     async def landlord_id(db, employee_id):
         return owner_id
@@ -78,8 +78,13 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
     old_key = await issue_key(session, 123)
     await session.commit()
     app = web.Application()
+    cleared = []
+
+    async def clear_key_messages(*messages):
+        cleared.append(messages)
+
     server.mount(app, auth, "http://localhost", is_allowed=allow, landlord_id=landlord_id,
-                 operator_id=operator_id, is_admin=non_admin)
+                 operator_id=operator_id, is_admin=non_admin, cleanup_key_messages=clear_key_messages)
     headers = {"Origin": "http://localhost"}
     lease_id = lease.id
     path = f"/app/finance/contracts/{lease_id}"
@@ -96,12 +101,29 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         rejected = await client.post("/app/login", headers=headers, data={"access_key": "123"})
         assert COOKIE not in rejected.cookies
         key = await issue_key(session, 123)
+        await record_messages(session, key, 123, 41, 42)
         await session.commit()
         rejected = await client.post("/app/login", headers=headers, data={"access_key": old_key})
         assert COOKIE not in rejected.cookies
         signed_in = await client.post("/app/login", headers=headers, data={"access_key": key}, allow_redirects=False)
         assert signed_in.status == 303
         credential = signed_in.cookies[COOKIE].value
+        reused = await client.post("/app/login", headers=headers, data={"access_key": key}, allow_redirects=False)
+        assert reused.status == 200 and COOKIE not in reused.cookies
+        assert cleared == [(123, 41, 42)]
+
+        second_key = await issue_key(session, 456)
+        await session.commit()
+        second = await client.post("/app/login", headers=headers, data={"access_key": second_key}, allow_redirects=False)
+        second_credential = second.cookies[COOKIE].value
+        assert auth.user(credential) == 123 and auth.user(second_credential) == 456
+
+        new_key = await issue_key(session, 123)
+        await session.commit()
+        assert auth.user(credential) == 123
+        again = await client.post("/app/login", headers=headers, data={"access_key": new_key}, allow_redirects=False)
+        assert auth.user(credential) is None and auth.user(second_credential) == 456
+        credential = again.cookies[COOKIE].value
         headers["Cookie"] = f"{COOKIE}={credential}"
         for route in ["/app/directory", "/app/directory/premises/new", "/app/settings", "/app/finance"]:
             response = await client.get(route, headers=headers)
@@ -131,11 +153,20 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         assert (await session.scalar(select(Adjustment))).reason == "Уточнение"
         assert (await client.post("/app/settings/reset", headers=headers, data={})).status == 403
 
-        tasks = [Task(landlord_id=owner_id, title=title) for title in ("Одна", "Две")]
+        tasks = [Task(landlord_id=owner_id, title=title, due_date=date(2027, 1, 25)) for title in ("Одна", "Две")]
         session.add_all(tasks)
         await session.commit()
         task_list = await client.get("/app/tasks", headers=headers)
         assert 'id="task-workspace"' in await task_list.text()
+        changed = await client.post(f"/app/tasks/{tasks[0].id}", headers=headers, allow_redirects=False,
+                                    data={"title": "Одна", "priority": "high", "due_date": "2027-01-25"})
+        assert changed.status == 303 and tasks[0].due_date == date(2027, 1, 25)
+        assert tasks[0].priority.value == "high"
+        task_list = await client.get("/app/tasks", headers=headers)
+        assert 'data-priority="high"' in await task_list.text()
+        cleared_due = await client.post(f"/app/tasks/{tasks[0].id}", headers=headers, allow_redirects=False,
+                                        data={"title": "Одна", "priority": "high", "due_date": ""})
+        assert cleared_due.status == 303 and tasks[0].due_date is None
         completed = await client.post("/app/tasks/complete", headers=headers,
                                       data=MultiDict(("task", str(task.id)) for task in tasks),
                                       allow_redirects=False)

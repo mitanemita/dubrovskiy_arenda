@@ -34,9 +34,11 @@ def render_tasks(items, *, done: bool, unread: int):
     for task in items:
         check = (f'<input type="checkbox" name="task" form="task-selection" value="{task.id}" '
                  f'aria-label="Выбрать: {e(task.title)}">' if not done else "")
-        rows.append(f"""<article class="list-item" data-search-item>
+        rows.append(f"""<article class="list-item task-item" data-priority="{task.priority.value}" data-search-item>
 <span>{check}</span><details id="task-{task.id}"><summary>{e(task.title)}
-<span class="metadata">{e(task.assignee or 'Общая')} · {PRIORITIES[task.priority]} · {e(task_date(task, done))}</span></summary>
+<span class="metadata">{e(task.assignee or 'Общая')}
+<span class="status-chip">Приоритет: {PRIORITIES[task.priority]}</span>
+ · {"Выполнена" if done else "Срок"}: {e(task_date(task, done))}</span></summary>
 <div class="detail-body stack">{task_form(task)}
 <form method="post" action="/app/tasks/{task.id}/action" data-inline data-confirm="Удалить задачу?">
 <button class="secondary" name="action" value="delete">Удалить задачу</button></form></div></details></article>""")
@@ -121,16 +123,15 @@ async def save(request):
                     signed_in=True, status=422)
     db = request["db"]
     if task:
-        original_due = task.due_date
-        priority_changed = priority != task.priority
-        await task_service.update_task(db, task.id, title=title, priority=priority, assignee=assignee, today=today())
+        await task_service.update_task(db, task.id, title=title, priority=priority, assignee=assignee,
+                                       recalculate_due=False)
         task.description = description
-        if due is not None and task.due_date != due and (not priority_changed or due != original_due):
+        if task.due_date != due:
             await task_service.set_due_date(db, task.id, due)
     else:
         user_id = request["operator_id"]
         await task_service.create_task(db, landlord_id=request["landlord"], title=title, priority=priority,
-                                       description=description, assignee=assignee, due_date=due, created_by_id=user_id, today=today())
+                                       description=description, assignee=assignee, due_date=due, created_by_id=user_id, default_due=False)
     await db.commit()
     return web.HTTPSeeOther("/app/tasks?view=done" if task and task.status == TaskStatus.done else "/app/tasks")
 
@@ -192,7 +193,7 @@ async def bulk(request):
                     '<a href="/app/tasks">К задачам</a>', signed_in=True, status=422)
     db = request["db"]
     await task_service.create_tasks_from_lines(db, landlord_id=request["landlord"], lines=lines,
-                                               created_by_id=request["operator_id"], today=today())
+                                               created_by_id=request["operator_id"], default_due=False)
     await db.commit()
     return web.HTTPSeeOther("/app/tasks")
 

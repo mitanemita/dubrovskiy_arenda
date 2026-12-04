@@ -11,7 +11,7 @@ from app.db.models import Charge, Expense, Lease, Premises, Tenant
 from app.domain.allocation import charge_status
 from app.services import adjustment_service, billing_service, payment_service
 from app.web.finance import EXPENSES, form_error, today
-from app.web.pages import e, page
+from app.web.pages import alphabetical, e, page
 
 CHARGE_LABELS = {
     ChargeType.rent: "Аренда", ChargeType.electricity: "Электричество",
@@ -78,7 +78,8 @@ async def contract_index(request):
         return form_error(str(exc))
     leases = (await db.execute(select(Lease, Tenant.name, Premises.label).join(Tenant).join(Premises).where(
         Tenant.landlord_id == request["landlord"],
-    ).order_by(Tenant.name, Lease.contract_no))).all()
+    ))).all()
+    leases.sort(key=lambda row: (alphabetical(row[1]), alphabetical(row[0].contract_no)))
     ids = [row[0].id for row in leases]
     charges = (await db.scalars(select(Charge).where(
         Charge.lease_id.in_(ids), Charge.period == period, Charge.type == ChargeType.rent
