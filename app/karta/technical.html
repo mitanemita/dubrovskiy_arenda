@@ -12883,11 +12883,15 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       if (summary.fact_rate_partial) rows[2][1] += ' · по помещениям с указанной площадью';
       if (summary.rate_varies) rows[3][1] = 'Разные ставки';
       if (summary.rate_partial) rows[3][1] += ' · указана не для всех помещений';
-      if (summary.fact_rate_area != null) {
-        rows.splice(3, 0, ['Площадь для расчёта ставки', displayAmount(summary.fact_rate_area, 'м²')]);
-      }
       if (summary.rent_per_total_area != null) {
-        rows.push(['Аренда на 1 м² всей литеры', displayAmount(summary.rent_per_total_area, '₽/м²')]);
+        const value = displayAmount(summary.rent_per_total_area, '₽/м²');
+        const source = summary.area_uses_drawing ? ' · включает площадь по чертежу' : '';
+        rows[2][0] = 'Ставка по арендованным помещениям';
+        rows.splice(2, 0, ['Фактическая ставка по всей литере', value + source]);
+      }
+      if (summary.fact_rate_area != null) {
+        const position = summary.rent_per_total_area != null ? 4 : 3;
+        rows.splice(position, 0, ['Площадь для ставки по аренде', displayAmount(summary.fact_rate_area, 'м²')]);
       }
       renderDetailRows(rent.querySelector('dl'), rows);
     }

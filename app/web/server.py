@@ -252,13 +252,16 @@ async def map_litera(request):
         if (inventory_area := summary.get("inventory_area")) is not None:
             source = "с учётом чертежа" if summary["inventory_area_uses_drawing"] else "по составу помещений"
             area_text += f" · {inventory_area.replace('.', ',')} м² ({source})"
-        fact_rate = summary.get("fact_rate")
+        total_rate = summary.get("rent_per_total_area")
+        fact_rate = total_rate or summary.get("fact_rate")
         fact_rate_text = f"{fact_rate.replace('.', ',')} ₽/м²" if fact_rate is not None else "Не указана"
-        if summary.get("fact_rate_uses_drawing"):
+        if summary.get("area_uses_drawing" if total_rate is not None else "fact_rate_uses_drawing"):
             fact_rate_text += " · включает площадь по чертежу"
-        if summary.get("fact_rate_partial"):
+        if total_rate is not None:
+            fact_rate_text += " · на всю литеру"
+        elif summary.get("fact_rate_partial"):
             fact_rate_text += " · по части помещений"
-        if (rate_area := summary.get("fact_rate_area")) is not None:
+        if total_rate is None and (rate_area := summary.get("fact_rate_area")) is not None:
             fact_rate_text += f" · на {rate_area.replace('.', ',')} м²"
         rate = summary.get("rate")
         rate_text = f"{rate.replace('.', ',')} ₽/м²" if rate is not None else "Не указана"

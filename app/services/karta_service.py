@@ -345,15 +345,13 @@ def _technical_litera_summaries(rooms, contour_literas, drawing_areas, by_premis
         complete = (known_area > 0 and all(areas) and len(aggregates) <= 1
                     and not (unmapped_records and unbound_contours))
         aggregate_area = aggregate["area"] if aggregate else None
-        if saved_area is not None and Decimal(saved_area) < db_area:
+        if saved_area is not None and (Decimal(saved_area) < db_area or (complete and Decimal(saved_area) < known_area)):
             saved_area = None
         # A legacy record can refer to the former extent of a litera after its
         # contour membership expands. It still supplies the contract's area.
         aggregate_covers_part = aggregate_area is not None and (
             Decimal(aggregate_area) < db_area or (complete and Decimal(aggregate_area) < known_area)
         )
-        if aggregate_covers_part and saved_area is not None and Decimal(saved_area) == Decimal(aggregate_area):
-            saved_area = None
         area = saved_area or (None if aggregate_covers_part else aggregate_area)
         area_uses_drawing = False
         if complete and ((not uses_drawing and not aggregates) or area is None):
@@ -410,8 +408,9 @@ def _technical_litera_summaries(rooms, contour_literas, drawing_areas, by_premis
             summary["legacy_area"] = aggregate_area
         if rate_area > 0 and area is not None and rate_area != Decimal(area):
             summary["fact_rate_area"] = str(rate_area)
-            if rate_area < Decimal(area) and rent_fact is not None and len(rated_leases) == len(rented):
-                summary["rent_per_total_area"] = str(karta.fact_rate({"fact_area": area, "rent_fact": rent_fact}))
+        if (area is not None and rent_fact is not None and
+                (rate_area != Decimal(area) or len(rated_leases) != len(rented))):
+            summary["rent_per_total_area"] = str(karta.fact_rate({"fact_area": area, "rent_fact": rent_fact}))
         if complete and area is not None and Decimal(area) != known_area:
             summaries[key]["inventory_area"] = str(known_area)
             summaries[key]["inventory_area_uses_drawing"] = uses_drawing

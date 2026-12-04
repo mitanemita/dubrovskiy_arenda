@@ -608,7 +608,7 @@ async def test_moving_a_room_recalculates_both_literas_and_uses_drawing_area_if_
 
 async def test_expanded_litera_uses_current_contours_instead_of_legacy_contract_area(web_session):
     from app.db.models import Premises
-    from app.services import karta_service
+    from app.services import karta_service, technical_seed
 
     db = web_session
     owner = Landlord(name="Расширенная литера", inn="9254567891", type=OrgType.ooo)
@@ -635,6 +635,19 @@ async def test_expanded_litera_uses_current_contours_instead_of_legacy_contract_
     assert summary["fact_rate"] == "1796.41" and summary["rent_per_total_area"] == "335.20"
     assert Decimal(summary["rate"]) == Decimal("800") and summary["rate_partial"]
     assert legacy.map_contour_id is None and legacy.area == Decimal("16.70")
+
+    report = await technical_seed.repair_bindings_once(db, owner.id)
+    assert {"id": legacy.id, "litera": "И5"} in report["unmatched"]
+    await db.flush()
+    assert await technical_seed.repair_expanded_bindings_once(db, owner.id) == 1
+    await db.commit()
+    assert legacy.map_contour_id == "room-112"
+    data = await karta_service.technical_map_data(db, owner.id)
+    summary = data["litera_summaries"]["И5"]
+    assert summary["area"] == "89.50"
+    assert "legacy_area" not in summary and summary["rent_per_total_area"] == "335.20"
+    assert any(row["contour_id"] == "room-112" and row["tenants"] == tenant.name for row in data["rooms"])
+    assert await technical_seed.repair_expanded_bindings_once(db, owner.id) is None
 
     await karta_service.update_technical_literas(db, owner.id, ["room-113", "room-114"], "И4")
     await db.commit()
