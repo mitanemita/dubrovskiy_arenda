@@ -453,6 +453,46 @@ async def test_litera_rate_uses_only_saved_areas_after_room_transfer(web_session
     assert {row["status"] for row in data["rooms"]} == {"busy", "free"}
 
 
+async def test_whole_litera_lease_colors_its_rooms_and_rent_is_counted_once(web_session):
+    from app.db.models import Premises
+    from app.db.enums import LeaseStatus
+    from app.services import karta_service
+
+    db = web_session
+    owner = Landlord(name="Группа", inn="9234567891", type=OrgType.ooo)
+    db.add(owner)
+    await db.flush()
+    tenant = await directory_service.create_tenant(
+        db, landlord_id=owner.id, name="Арендатор", type=OrgType.ooo, inn="9254567891",
+    )
+    group = Premises(landlord_id=owner.id, label="Краснодар О2", litera="О2", area=Decimal("97.6"))
+    db.add(group)
+    await db.flush()
+    rooms = [Premises(landlord_id=owner.id, label=cid, litera="О2", map_contour_id=cid,
+                      lease_scope_id=group.id, area=Decimal(area), readiness="ready")
+             for cid, area in (("room-122", "70.1"), ("room-123", "27.5"))]
+    db.add_all(rooms)
+    await db.flush()
+    await karta_service.initialize_map_registry(db, owner.id)
+    lease = await directory_service.create_lease(
+        db, tenant_id=tenant.id, premises_id=group.id, contract_no="О2",
+        contract_date=date(2025, 1, 1), rent_amount=Decimal("48800"),
+    )
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    summary = data["litera_summaries"]["О2"]
+    assert Decimal(summary["area"]) == Decimal("97.6") and summary["fact_rate"] == "500.00"
+    assert summary["rent_fact"] == "48800.00"
+    for row in (row for row in data["rooms"] if row["contour_id"]):
+        assert row["status"] == "busy" and row["tenants"] == tenant.name and row["rent_fact"] is None
+    occupants = await directory_service.active_occupants(db, owner.id)
+    assert all(occupants.get(room.id) == [tenant.name] for room in rooms)
+    lease.status = LeaseStatus.ended
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert {row["status"] for row in data["rooms"] if row["contour_id"]} == {"free"}
+
+
 def test_map_reconciliation_checks_all_literas_without_splitting_aggregate_records():
     from app.db.models import MapSpace, Premises, PropertySite
     from app.scripts.reconcile_map import build_report

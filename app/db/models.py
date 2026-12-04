@@ -143,6 +143,9 @@ class Premises(TimestampMixin, Base):
 
     map_contour_id: Mapped[str | None] = mapped_column(String(64))
     map_details: Mapped[dict | None] = mapped_column(JSON)
+    lease_scope_id: Mapped[int | None] = mapped_column(
+        ForeignKey("premises.id", name="fk_premises_lease_scope", ondelete="SET NULL"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)

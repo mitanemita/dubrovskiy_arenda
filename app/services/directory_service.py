@@ -136,6 +136,12 @@ async def active_occupants(session: AsyncSession, landlord_id: int) -> dict[int,
     result: dict[int, list[str]] = {}
     for pid, name in rows:
         result.setdefault(pid, []).append(name)
+    if result:
+        scope_rooms = (await session.execute(select(Premises.id, Premises.lease_scope_id).where(
+            Premises.landlord_id == landlord_id, Premises.lease_scope_id.in_(tuple(result)),
+        ))).all()
+        for room_id, scope_id in scope_rooms:
+            result[room_id] = list(dict.fromkeys([*result.get(room_id, []), *result[scope_id]]))
     return result
 
 
