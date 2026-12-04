@@ -121,7 +121,7 @@ async def map_page(request):
 
 
 async def map_plan(request):
-    html, _ = await karta_service.render_html(request["db"], request["landlord"])
+    html = await karta_service.render_technical_html(request["db"], request["landlord"])
     return web.Response(body=html, content_type="text/html", charset="utf-8")
 
 
