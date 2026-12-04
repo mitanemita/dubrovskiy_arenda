@@ -350,6 +350,9 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
         }
         if aggregate and not individual:
             summaries[key]["status"] = aggregate["status"]
+        elif not (aggregate and aggregate["tenants"]) and any(room["status"] == "busy" for room in individual):
+            if any(room["status"] in {"free", "notready", "closed", "tech", "build"} for room in individual):
+                summaries[key]["status"] = "partial"
     return summaries
 
 async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
