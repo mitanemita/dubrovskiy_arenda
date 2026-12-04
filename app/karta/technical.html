@@ -92,7 +92,7 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
 <details id="plan-panel" class="map-panel" hidden open><summary>Внутренний план</summary>
 <div id="generated-plans" class="generated-plans" aria-live="polite"></div></details>
 <p class="hint" id="planhint"></p>
-<details id="drawing-panel" class="map-panel" hidden open><summary>Помещения на чертеже</summary><div id="rooms" class="map-list"></div></details>
+<details id="drawing-panel" class="map-panel" hidden open><summary>Помещения на карте</summary><div id="rooms" class="map-list"></div></details>
 </section></div>
 </main><!-- Кабинет заменяет содержимое блока при каждом запросе карты. -->
 <script id="technical-map-data" type="application/json">{"rooms":[],"stairs":[]}</script>
@@ -12725,7 +12725,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   }
 
   function roomName(room) {
-    return room.label || (room.plan ? room.plan + ' №' + room.number + ' по чертежу' : 'Помещение');
+    return room.label || (room.plan ? room.plan + ' №' + room.number : 'Помещение');
   }
 
   function statusBadge(item) {
@@ -12750,7 +12750,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     return [
       ['Арендатор', item.tenants || unknown],
       ['Фактическая арендная плата', displayAmount(item.rent_fact, '₽/мес.')],
-      ['Фактическая ставка', displayAmount(item.factRate, '₽/м²')],
+      ['Фактическая ставка', item.factRate == null && item.rent_fact != null ?
+        'Нет площади для расчёта' : displayAmount(item.factRate, '₽/м²')],
       ['Предполагаемая ставка', displayAmount(item.rate, '₽/м²')],
     ];
   }
@@ -12799,10 +12800,13 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     container.replaceChildren();
     if (!litera) return;
     const line = document.createElement('p');
-    line.textContent = (summary?.area != null && !summary.area_complete ? 'Известная площадь литеры ' : 'Общая площадь литеры ') +
-      litera + ' по БД: ' + displayAmount(summary?.area, 'м²');
-    if (summary?.area != null && !summary.area_complete) line.append(' · неполные данные');
+    line.textContent = 'Общая площадь литеры ' + litera + ' по БД: ' + displayAmount(summary?.area, 'м²');
     container.append(line);
+    if (summary?.known_area != null) {
+      const partial = document.createElement('p');
+      partial.textContent = 'Сумма известных площадей помещений: ' + displayAmount(summary.known_area, 'м²');
+      container.append(partial);
+    }
   }
 
   function renderRoomList(container, title, entries, buttonText, showRent = false) {
@@ -12844,6 +12848,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     rent.hidden = !summary || !(summary.tenants || summary.rate != null || summary.rate_varies);
     if (!rent.hidden) {
       const rows = rentDetails({...summary, factRate: summary.fact_rate});
+      if (summary.fact_rate_partial) rows[2][1] += ' · по помещениям с указанной площадью';
       if (summary.rate_varies) rows[3][1] = 'Разные ставки';
       if (summary.rate_partial) rows[3][1] += ' · указана не для всех помещений';
       renderDetailRows(rent.querySelector('dl'), rows);
@@ -12911,9 +12916,9 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       layoutLabel: (room, geometry, shape, label, level, rotated) => labelStyle(room, geometry, shape, getDetailBoxes(level), label, rotated)});
     element('plan-panel').hidden = !element('generated-plans').childElementCount;
     element('planhint').textContent = litera && records.length && !drawn.length && !stairs.some(belongs) ?
-      'Для этой литеры нет контура на чертеже.' : '';
+      'Для этой литеры нет контура на карте.' : '';
     const list = element('rooms');
-    renderRoomList(list, 'Помещения на чертеже', drawn, room =>
+    renderRoomList(list, 'Помещения на карте', drawn, room =>
       room.plan + ' №' + room.number + ' · ' + room.floor + ' этаж · ' +
       displayAmount(room.area, 'м²'));
     renderRoomList(element('accounting-rooms'), 'Записи БД без контура', records.filter(room => !room.plan), room =>

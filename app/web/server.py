@@ -219,9 +219,14 @@ async def map_litera(request):
             f'<label>{e(label)}<textarea name="{field}" maxlength="1000" rows="2">{e(parameters.get(field))}</textarea></label>'
             for field, label in karta_service.LITERA_FIELDS.items()
         )
+        accounting_inputs = "".join(
+            f'<label>{e(label)}<input name="{field}" inputmode="decimal" maxlength="13" value="{e(parameters.get(field))}"></label>'
+            for field, label in karta_service.LITERA_ACCOUNTING_FIELDS.items()
+        )
         fields = f"""<section class="panel"><h2>Литера {e(current)}</h2>
 <form method="post" action="/app/map/litera"><input type="hidden" name="litera" value="{e(current)}">
-<div class="grid">{inputs}</div><button>Сохранить параметры</button></form></section>"""
+<p>Оставьте площадь пустой для расчёта по помещениям в базе.</p>
+<div class="grid">{accounting_inputs}{inputs}</div><button>Сохранить параметры</button></form></section>"""
     return page("Параметры литер", f"""<div class="section-head"><h1>Параметры литер</h1>
 <a class="button secondary" href="/app/map">К карте</a></div><div class="stack"><section class="panel">
 <form method="get" action="/app/map/litera"><label>Литера<select name="litera" required>
@@ -233,7 +238,8 @@ async def map_save_litera(request):
     db = request["db"]
     try:
         name = directory_service.normalize_litera(str(form.get("litera", "")), required=True)
-        parameters = {field: str(form.get(field, "")).strip() for field in karta_service.LITERA_FIELDS}
+        fields = karta_service.LITERA_FIELDS | karta_service.LITERA_ACCOUNTING_FIELDS
+        parameters = {field: str(form.get(field, "")).strip() for field in fields}
         if any(len(value) > 1000 for value in parameters.values()):
             raise ValueError("Параметр должен быть не длиннее 1000 символов.")
         await karta_service.update_litera_parameters(db, request["landlord"], name, parameters)

@@ -1,6 +1,5 @@
 """One-time import of the surveyed Krasnodar premises."""
 from collections import Counter, defaultdict
-from decimal import Decimal
 from functools import lru_cache
 import json
 from pathlib import Path
@@ -46,8 +45,6 @@ def assign_reference(room: Premises, contour_id: str) -> None:
         detach_reference(room)
     room.map_contour_id = contour_id
     room.map_details = {**entry["details"], **(room.map_details or {})}
-    if room.area is None and entry["area"] is not None:
-        room.area = Decimal(entry["area"])
     if room.readiness is None and entry["readiness"] is not None:
         room.readiness = entry["readiness"]
 

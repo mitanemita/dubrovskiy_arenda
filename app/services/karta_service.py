@@ -217,6 +217,10 @@ LITERA_FIELDS = {
     "state": "Состояние", "comm": "Коммуникации", "purpose": "Назначение",
     "doors": "Двери", "look": "Внешний вид", "note": "Примечание",
 }
+LITERA_ACCOUNTING_FIELDS = {
+    "total_area": "Общая площадь литеры, м²",
+    "asking_rate": "Предполагаемая ставка литеры, ₽/м²",
+}
 
 
 @lru_cache(maxsize=1)
@@ -282,10 +286,18 @@ async def _map_registry(session, landlord_id):
 
 
 async def update_litera_parameters(session, landlord_id, name, parameters):
+    stored = {field: value for field, value in parameters.items() if field in LITERA_FIELDS and value}
+    for field, label in LITERA_ACCOUNTING_FIELDS.items():
+        value = parameters.get(field, "").strip().replace(",", ".")
+        if not value:
+            continue
+        if not re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,2})?", value) or (field == "total_area" and Decimal(value) == 0):
+            raise ValueError(f"{label}. Укажите допустимое число с точностью до двух знаков.")
+        stored[field] = value
     await session.scalar(select(Landlord.id).where(Landlord.id == landlord_id).with_for_update())
     key = await _ensure_litera(session, landlord_id, normalize_litera(name, required=True))
     litera = await session.get(MapLitera, (landlord_id, key))
-    litera.parameters = {field: value for field, value in parameters.items() if field in LITERA_FIELDS and value}
+    litera.parameters = stored
     return litera.name
 
 
@@ -298,7 +310,7 @@ def premises_status(room: Premises, has_lease: bool) -> str:
             "tech": "tech", "build": "build"}.get(room.readiness, "unknown")
 
 
-def _technical_litera_summaries(rooms, contour_literas, by_premises):
+def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
     """Summarize accounting once per litera, regardless of the selected contour."""
     records = defaultdict(list)
     contours = defaultdict(set)
@@ -310,39 +322,57 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises):
             contours[key].add(contour)
 
     summaries = {}
-    for key in records.keys() | contours.keys():
+    for key in records.keys() | contours.keys() | profiles.keys():
         entries = records[key]
+        parameters = profiles.get(key, {}).get("parameters", {})
+        saved_area = parameters.get("total_area")
+        saved_rate = parameters.get("asking_rate")
         aggregates = [room for room in entries if room["litera_record"]]
         individual = [room for room in entries if not room["litera_record"]]
         aggregate = aggregates[0] if len(aggregates) == 1 else None
         areas = [Decimal(room["area"]) for room in individual if room["area"] is not None]
         known_area = sum(areas, Decimal(0))
-        total_area = aggregate["area"] if aggregate else None
+        total_area = saved_area if saved_area is not None else aggregate["area"] if aggregate else None
         if total_area is not None and Decimal(total_area) < known_area:
             total_area = None
         linked = {room["contour_id"] for room in individual}
         incomplete = (len(areas) != len(individual) or bool(aggregates) or bool(contours[key] - linked))
-        area = total_area if total_area is not None else str(known_area) if areas else None
+        area = total_area
+        if area is None and not incomplete and areas:
+            area = str(known_area)
 
         # A whole-litera contract can already account for the same space as the individual rows.
-        rented = [aggregate] if aggregate and aggregate["tenants"] else [room for room in individual if room["tenants"]]
+        whole_litera_lease = bool(aggregate and aggregate["tenants"])
+        single_room = len(entries) == 1 and len(contours[key]) <= 1
+        rented = [aggregate] if whole_litera_lease else [room for room in individual if room["tenants"]]
         rent_fact = (sum((Decimal(room["rent_fact"]) for room in rented), Decimal(0))
                      if rented and all(room["rent_fact"] is not None for room in rented) else None)
-        fact_area = (sum((Decimal(room["area"]) for room in rented), Decimal(0))
-                     if rented and all(room["area"] is not None for room in rented) else None)
-        fact_rate = karta.fact_rate({"fact_area": fact_area, "rent_fact": rent_fact})
+        rated_leases = []
+        for room in rented:
+            rate_area = room["area"]
+            if whole_litera_lease or (single_room and rate_area is None):
+                rate_area = total_area
+            if rate_area is not None and room["rent_fact"] is not None:
+                rated_leases.append((Decimal(rate_area), Decimal(room["rent_fact"])))
+        fact_rate = karta.fact_rate({
+            "fact_area": sum((area for area, _ in rated_leases), Decimal(0)),
+            "rent_fact": sum((rent for _, rent in rated_leases), Decimal(0)),
+        })
         rate_records = [aggregate] if aggregate and aggregate["rate"] is not None else individual
         rates = {Decimal(room["rate"]) for room in rate_records if room["rate"] is not None}
         tenants = dict.fromkeys(tenant for room in rented for tenant, _ in by_premises[room["id"]])
         summaries[key] = {
             "area": area,
-            "area_complete": area is not None and (total_area is not None or not incomplete),
+            "known_area": str(known_area) if incomplete and total_area is None and areas else None,
             "tenants": ", ".join(tenants) or None,
             "rent_fact": str(rent_fact) if rent_fact is not None else None,
             "fact_rate": str(fact_rate) if fact_rate is not None else None,
-            "rate": str(next(iter(rates))) if len(rates) == 1 else None,
-            "rate_varies": len(rates) > 1,
-            "rate_partial": len(rates) == 1 and any(room["rate"] is None for room in rate_records),
+            "fact_rate_partial": bool(rated_leases) and len(rated_leases) != len(rented),
+            "rate": saved_rate if saved_rate is not None else str(next(iter(rates))) if len(rates) == 1 else None,
+            "rate_varies": saved_rate is None and len(rates) > 1,
+            "rate_partial": (saved_rate is None and len(rates) == 1 and
+                             (any(room["rate"] is None for room in rate_records) or
+                              (rate_records is individual and bool(contours[key] - linked)))),
         }
     return summaries
 
@@ -377,8 +407,9 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
         fallback = room_bindings.get(str(room.id))
         contour = room.map_contour_id or (fallback if fallback not in bound else None)
         litera_key = _key(room.litera)
-        label, has_city = KRASNODAR_PREFIX.subn("", room.label.strip(), count=1)
-        has_litera_label = bool(has_city and litera_key and _key(label) == litera_key)
+        label = KRASNODAR_PREFIX.sub("", room.label.strip(), count=1)
+        label = re.sub(r"^литера\s+", "", label, flags=re.I)
+        has_litera_label = bool(litera_key and _key(label) == litera_key)
         if has_litera_label and room.map_details:
             legacy_profiles[litera_key].append(room)
         if contour in contour_literas:
@@ -414,7 +445,7 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
                 "name": profile["name"] if profile else source.litera,
                 "parameters": {**(profile["parameters"] if profile else {}), **parameters},
             }
-    data["litera_summaries"] = _technical_litera_summaries(data["rooms"], contour_literas, by_premises)
+    data["litera_summaries"] = _technical_litera_summaries(data["rooms"], contour_literas, by_premises, data["litera_profiles"])
     data["stairs"] = [
         {"contour_id": key, "litera": assignments[key], "status": "tech"}
         for key in stair_ids if assignments.get(key)
