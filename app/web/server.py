@@ -1,5 +1,6 @@
 """Кабинет оператора на общем веб-сервере бота."""
 import asyncio
+from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -202,10 +203,56 @@ async def map_save_settings(request):
 async def map_litera(request):
     data = await karta_service.technical_map_data(request["db"], request["landlord"])
     profiles = data["litera_profiles"]
+    summaries = data["litera_summaries"]
     names = {key: profile["name"] for key, profile in profiles.items()}
+    members = defaultdict(list)
+    geometry = data.get("geometry")
+    if geometry is None:
+        geometry = karta_service._technical_template()[1].values()
+    bound = {row["contour_id"]: row for row in data["rooms"] if row["contour_id"]}
+    shown = set()
+    for contour in geometry:
+        if "location" in contour:
+            continue
+        contour_id = contour["id"]
+        room = bound.get(contour_id)
+        litera = room["litera"] if room else data["overrides"].get(contour_id, contour["drawingLitera"])
+        if not litera:
+            continue
+        key = karta_service._key(litera)
+        names.setdefault(key, litera)
+        label = f"{contour['plan']} №{contour['number']} · {contour['floor']} этаж"
+        if room:
+            shown.add(room["id"])
+            if room["label"] != label:
+                label += f" ({room['label']})"
+        else:
+            label += " (без записи БД)"
+        members[key].append(label)
     for row in data["rooms"]:
-        if row["litera"]:
-            names.setdefault(karta_service._key(row["litera"]), row["litera"])
+        if row["litera"] and row["id"] not in shown:
+            key = karta_service._key(row["litera"])
+            names.setdefault(key, row["litera"])
+            detail = "запись на всю литеру" if row["litera_record"] else "без контура"
+            members[key].append(f"{row['label']} ({detail})")
+    rows = []
+    for key, name in sorted(names.items(), key=lambda item: alphabetical(item[1])):
+        summary = summaries.get(key, {})
+        area = summary.get("area")
+        known_area = summary.get("known_area")
+        area_text = f"{area.replace('.', ',')} м²" if area is not None else "Не указана"
+        if area is None and known_area is not None:
+            area_text = f"{known_area.replace('.', ',')} м² (известная часть)"
+        rate = summary.get("rate")
+        rate_text = f"{rate.replace('.', ',')} ₽/м²" if rate is not None else "Не указана"
+        if summary.get("rate_varies"):
+            rate_text = "Разные ставки"
+        elif summary.get("rate_partial"):
+            rate_text += " (указана не для всех помещений)"
+        state = profiles.get(key, {}).get("parameters", {}).get("state")
+        rooms = " • ".join(sorted(members[key], key=alphabetical))
+        rows.append((name, state or "Не указано", area_text, rate_text, rooms or "Нет помещений"))
+    overview = table(("Литера", "Состояние", "Площадь", "Предполагаемая ставка", "Помещения"), rows)
     current_key = karta_service._key(request.query.get("litera"))
     current = names.get(current_key)
     options = "".join(
@@ -215,22 +262,26 @@ async def map_litera(request):
     fields = ""
     if current:
         parameters = profiles.get(current_key, {}).get("parameters", {})
+        inherited_rate = summaries.get(current_key, {}).get("rate")
         inputs = "".join(
             f'<label>{e(label)}<textarea name="{field}" maxlength="1000" rows="2">{e(parameters.get(field))}</textarea></label>'
             for field, label in karta_service.LITERA_FIELDS.items()
         )
         accounting_inputs = "".join(
-            f'<label>{e(label)}<input name="{field}" inputmode="decimal" maxlength="13" value="{e(parameters.get(field))}"></label>'
+            f'<label>{e(label)}<input name="{field}" inputmode="decimal" maxlength="13" '
+            f'value="{e(parameters.get(field))}" placeholder="{e(inherited_rate if field == "asking_rate" else None)}"></label>'
             for field, label in karta_service.LITERA_ACCOUNTING_FIELDS.items()
         )
         fields = f"""<section class="panel"><h2>Литера {e(current)}</h2>
 <form method="post" action="/app/map/litera"><input type="hidden" name="litera" value="{e(current)}">
 <p>Площадь рассчитывается по помещениям в базе. Здесь можно указать площадь на случай неполных данных.</p>
+<p>Если ставка литеры не задана, используется ставка из учёта помещений.</p>
 <div class="grid">{accounting_inputs}{inputs}</div><button>Сохранить параметры</button></form></section>"""
     return page("Параметры литер", f"""<div class="section-head"><h1>Параметры литер</h1>
 <a class="button secondary" href="/app/map">К карте</a></div><div class="stack"><section class="panel">
 <form method="get" action="/app/map/litera"><label>Литера<select name="litera" required>
-<option value="">Выберите литеру</option>{options}</select></label><button>Открыть</button></form></section>{fields}</div>""", signed_in=True)
+<option value="">Выберите литеру</option>{options}</select></label><button>Открыть</button></form></section>{fields}
+<section class="panel">{overview}</section></div>""", signed_in=True)
 
 
 async def map_save_litera(request):

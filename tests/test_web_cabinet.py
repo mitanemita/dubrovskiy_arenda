@@ -172,6 +172,15 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         }
         assert data["litera_summaries"]["К9"]["area"] == "350.50"
         assert data["litera_summaries"]["К9"]["rate"] == "0"
+        litera_response = await client.get("/app/map/litera?litera=К3", headers=headers)
+        assert litera_response.status == 200
+        litera_page = await litera_response.text()
+        k9_row = re.search(r'<tr>(?:(?!</tr>).)*>К9</td>(.*?)</tr>', litera_page).group(1)
+        assert "Новый ремонт" in k9_row and "0 ₽/м²" in k9_row
+        assert "К3 №1 · 1 этаж (без записи БД)" in k9_row
+        k3_row = re.search(r'<tr>(?:(?!</tr>).)*>К3</td>(.*?)</tr>', litera_page).group(1)
+        assert "700,00 ₽/м²" in k3_row and "Склад (без контура)" in k3_row
+        assert 'name="asking_rate" inputmode="decimal" maxlength="13" value="" placeholder="700.00"' in litera_page
         foreign = await client.get(f"/app/finance/correct/expense/{foreign_id}", headers=headers)
         assert foreign.status == 404
         response = await client.get(f"{path}?month=2025-01", headers=headers)
@@ -488,6 +497,12 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     assert next(row for row in data["rooms"] if row["id"] == aggregate.id)["litera_record"]
     assert data["litera_profiles"]["К1"]["parameters"]["state"] == "Ремонт всего здания"
     assert data["litera_profiles"]["К2"]["parameters"]["state"] == "Проверено до переноса"
+    await karta_service.update_litera_parameters(db, owner.id, "К2", {"asking_rate": "300", "note": "Сохранённое"})
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert data["litera_profiles"]["К2"]["parameters"] == {
+        "state": "Проверено до переноса", "asking_rate": "300", "note": "Сохранённое",
+    }
     aggregate.area = Decimal("115.00")
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
