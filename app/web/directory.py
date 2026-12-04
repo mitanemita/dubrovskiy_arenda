@@ -172,8 +172,7 @@ async def save(request):
                 contour = value(data, "map_contour_id")
                 if contour != (obj.map_contour_id or ""):
                     if not contour:
-                        obj.map_contour_id = None
-                        obj.map_details = None
+                        technical_seed.detach_reference(obj)
                     else:
                         site = await db.get(PropertySite, obj.site_id) if obj.site_id else None
                         if not site or site.template_key != "krasnodar" or contour not in technical_seed.catalogue():

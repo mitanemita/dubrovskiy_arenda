@@ -14,7 +14,6 @@ from app.services import karta_service, settings_service
 
 IMPORT_KEY = karta_service.TECHNICAL_IMPORT_KEY
 BINDINGS_REPAIR_KEY = "technical_map_bindings_repair_v1"
-KRASNODAR_PREFIX = re.compile(r"^краснодар(?:\s*[,.:–—-]\s*|\s+)", re.I)
 FLOOR_SUFFIX = re.compile(r"\s*·\s*([12])\s+этаж\s*$", re.I)
 
 
@@ -34,11 +33,19 @@ def _room_code(label: str) -> str:
     return karta_service._key(match[1]) + "." + str(int(match[2])) if match else ""
 
 
+def detach_reference(room: Premises) -> None:
+    defaults = catalogue().get(room.map_contour_id, {}).get("details", {})
+    retained = {key: value for key, value in (room.map_details or {}).items() if value != defaults.get(key)}
+    room.map_details = retained or None
+    room.map_contour_id = None
+
+
 def assign_reference(room: Premises, contour_id: str) -> None:
     entry = catalogue()[contour_id]
-    previous = room.map_details if room.map_contour_id == contour_id else None
+    if room.map_contour_id != contour_id:
+        detach_reference(room)
     room.map_contour_id = contour_id
-    room.map_details = {**entry["details"], **(previous or {})}
+    room.map_details = {**entry["details"], **(room.map_details or {})}
     if room.area is None and entry["area"] is not None:
         room.area = Decimal(entry["area"])
     if room.readiness is None and entry["readiness"] is not None:
@@ -151,7 +158,7 @@ async def repair_bindings_once(session: AsyncSession, landlord_id: int) -> dict 
         for room in records:
             if room.map_contour_id:
                 continue
-            name, has_city = KRASNODAR_PREFIX.subn("", room.label.strip(), count=1)
+            name, has_city = karta_service.KRASNODAR_PREFIX.subn("", room.label.strip(), count=1)
             if room.site_id is None and not has_city and not (len(sites) == 1 and krasnodar):
                 continue
             floor = FLOOR_SUFFIX.search(name)

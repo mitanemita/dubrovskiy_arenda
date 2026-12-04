@@ -395,3 +395,78 @@ async def test_repair_legacy_map_bindings_checks_all_literas(web_session):
     await db.commit()
     assert await technical_seed.repair_bindings_once(db, owner.id) is None
     assert a.map_contour_id is None
+
+
+async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_session):
+    from app.db.models import Premises
+    from app.services import karta_service, technical_seed
+
+    db = web_session
+    owner = Landlord(name="Сверка", inn="8234567890", type=OrgType.ooo)
+    db.add(owner)
+    await db.flush()
+    tenant = await directory_service.create_tenant(
+        db, landlord_id=owner.id, name="Арендатор склада", type=OrgType.ooo, inn="8254567890",
+    )
+    first = Premises(landlord_id=owner.id, label="К1 №1", litera="К1", map_contour_id="room-60",
+                     area=Decimal("100.25"), asking_rate=Decimal("200.00"), map_details={"state": "Описание комнаты"})
+    second = Premises(landlord_id=owner.id, label="К1 №2", litera="K1", map_contour_id="room-61",
+                      area=Decimal("20.50"))
+    third = Premises(landlord_id=owner.id, label="К1 №3", litera="К1", map_contour_id="room-146")
+    db.add_all([first, second, third])
+    await db.flush()
+    await directory_service.create_lease(
+        db, tenant_id=tenant.id, premises_id=first.id, contract_no="К1-1",
+        contract_date=date(2025, 1, 1), rent_amount=Decimal("3000"),
+    )
+    await karta_service.initialize_map_registry(db, owner.id)
+    await karta_service.update_litera_parameters(db, owner.id, "K1", {"state": "Ремонт всего здания", "comm": "Вода"})
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert data["litera_profiles"]["К1"]["parameters"] == {"state": "Ремонт всего здания", "comm": "Вода"}
+    assert data["litera_summaries"]["К1"] == {
+        "area": "120.75", "area_complete": False, "tenants": tenant.name,
+        "rent_fact": "3000.00", "fact_rate": "29.93",
+        "rate": "200.00", "rate_varies": False, "rate_partial": True,
+    }
+    rooms = {row["id"]: row for row in data["rooms"]}
+    assert rooms[first.id]["map_reference"] == {"state": "Описание комнаты"}
+    assert rooms[first.id]["area"] == "100.25" and rooms[second.id]["area"] == "20.50"
+    assert rooms[second.id]["fact_rate"] is None and rooms[second.id]["rate"] is None
+
+    aggregate = Premises(landlord_id=owner.id, label="Краснодар К1", litera="К1",
+                         area=Decimal("160.00"), asking_rate=Decimal("250.00"), map_details={"state": "Старое описание"})
+    legacy = Premises(landlord_id=owner.id, label="Краснодар К2", litera="К2",
+                      map_details={"state": "Проверено до переноса"})
+    db.add_all([aggregate, legacy])
+    await db.flush()
+    await directory_service.create_lease(
+        db, tenant_id=tenant.id, premises_id=aggregate.id, contract_no="К1-литера",
+        contract_date=date(2025, 1, 1), rent_amount=Decimal("4800"),
+    )
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert data["litera_summaries"]["К1"] == {
+        "area": "160.00", "area_complete": True, "tenants": tenant.name,
+        "rent_fact": "4800.00", "fact_rate": "30.00",
+        "rate": "250.00", "rate_varies": False, "rate_partial": False,
+    }
+    assert next(row for row in data["rooms"] if row["id"] == aggregate.id)["litera_record"]
+    assert data["litera_profiles"]["К1"]["parameters"]["state"] == "Ремонт всего здания"
+    assert data["litera_profiles"]["К2"]["parameters"]["state"] == "Проверено до переноса"
+    aggregate.area = Decimal("115.00")
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert data["litera_summaries"]["К1"]["area"] == "120.75"
+    assert not data["litera_summaries"]["К1"]["area_complete"]
+    aggregate.area = Decimal("160.00")
+    await db.flush()
+    await karta_service.update_technical_literas(db, owner.id, ["room-61"], "К11")
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert data["litera_summaries"]["К11"]["area"] == "20.50"
+    assert data["litera_summaries"]["К1"]["area"] == "160.00"
+    technical_seed.detach_reference(first)
+    technical_seed.assign_reference(first, "room-112")
+    assert first.map_details["state"] == "Описание комнаты"
+    assert first.area == Decimal("100.25") and first.asking_rate == Decimal("200.00")

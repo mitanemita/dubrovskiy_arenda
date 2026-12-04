@@ -202,16 +202,19 @@ async def map_save_settings(request):
 async def map_litera(request):
     data = await karta_service.technical_map_data(request["db"], request["landlord"])
     profiles = data["litera_profiles"]
-    names = {profile["name"] for profile in profiles.values()}
-    names.update(row["litera"] for row in data["rooms"] if row["litera"])
-    current = request.query.get("litera", "")
+    names = {key: profile["name"] for key, profile in profiles.items()}
+    for row in data["rooms"]:
+        if row["litera"]:
+            names.setdefault(karta_service._key(row["litera"]), row["litera"])
+    current_key = karta_service._key(request.query.get("litera"))
+    current = names.get(current_key)
     options = "".join(
         f'<option value="{e(name)}" {"selected" if name == current else ""}>{e(name)}</option>'
-        for name in sorted(names, key=alphabetical)
+        for name in sorted(names.values(), key=alphabetical)
     )
     fields = ""
-    if current in names:
-        parameters = profiles.get(karta_service._key(current), {}).get("parameters", {})
+    if current:
+        parameters = profiles.get(current_key, {}).get("parameters", {})
         inputs = "".join(
             f'<label>{e(label)}<textarea name="{field}" maxlength="1000" rows="2">{e(parameters.get(field))}</textarea></label>'
             for field, label in karta_service.LITERA_FIELDS.items()
