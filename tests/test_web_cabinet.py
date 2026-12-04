@@ -140,11 +140,21 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         assert any(row["litera"] == "К3" and row["tenants"] == "Арендатор" and
                    row["area"] == "444.00" and row["rent_fact"] == "1000.00" and
                    row["site_unassigned"] for row in data["rooms"])
-        assert "Переопределение литер" in await (await client.get("/app/map/settings", headers=headers)).text()
-        settings_update = await client.post("/app/map/settings", headers=headers, allow_redirects=False,
+        settings = await client.get("/app/map/settings", headers=headers, allow_redirects=False)
+        assert settings.status == 303
+        assert settings.headers["Location"] == "/app/map/plan?edit=1"
+        editor = await client.get(settings.headers["Location"], headers=headers)
+        assert 'id="map-editor"' in await editor.text()
+        json_headers = {**headers, "Accept": "application/json"}
+        invalid_update = await client.post("/app/map/settings", headers=json_headers,
+                                           data={"action": "clear", "contour": "missing"})
+        assert invalid_update.status == 400
+        assert (await invalid_update.json())["error"]
+        settings_update = await client.post("/app/map/settings", headers=json_headers, allow_redirects=False,
                                             data=MultiDict([("action", "assign"), ("litera", "К9"),
                                                             ("contour", "room-67"), ("contour", "stair-k3_1@1")]))
-        assert settings_update.status == 303
+        assert settings_update.status == 200
+        assert await settings_update.json() == {"ok": True}
         data = await server.karta_service.technical_map_data(session, owner_id)
         assert data["overrides"]["room-67"] == "К9"
         assert data["stairs"] == [{"contour_id": "stair-k3_1@1", "litera": "К9", "status": "tech"}]

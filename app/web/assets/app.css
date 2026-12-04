@@ -122,10 +122,6 @@ details[open] > summary { margin-bottom: .75rem; }
     background-color: color-mix(in srgb, var(--item-color) 7%, var(--surface, white));
 }
 
-.contour-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .35rem; padding-top: .75rem; }
-.contour-choice { display: flex; align-items: start; gap: .45rem; padding: .3rem; }
-.contour-choice input { margin-top: .35rem; }
-.contour-choice small { display: block; color: var(--muted); }
 
 
 main, .stack > *, .grid > *, .panel, .table-wrap { min-width: 0; }
