@@ -9,6 +9,7 @@ import copy
 import json
 import os
 import re
+from collections import defaultdict
 from datetime import datetime
 from decimal import Decimal
 from html import escape
@@ -29,6 +30,7 @@ TECHNICAL_IMPORT_KEY = "technical_map_import_v1"
 TECHNICAL_LITERA_KEY = "technical_map_literas_v1"
 TECHNICAL_TEMPLATE_PATH = TEMPLATE_PATH.with_name("technical.html")
 TECHNICAL_DATA = re.compile(r'(<script id="technical-map-data" type="application/json">).*?(</script>)', re.S)
+KRASNODAR_PREFIX = re.compile(r"^краснодар(?:\s*[,.:–—-]\s*|\s+)", re.I)
 
 
 @lru_cache(maxsize=1)
@@ -296,6 +298,55 @@ def premises_status(room: Premises, has_lease: bool) -> str:
             "tech": "tech", "build": "build"}.get(room.readiness, "unknown")
 
 
+def _technical_litera_summaries(rooms, contour_literas, by_premises):
+    """Summarize accounting once per litera, regardless of the selected contour."""
+    records = defaultdict(list)
+    contours = defaultdict(set)
+    for room in rooms:
+        if key := _key(room["litera"]):
+            records[key].append(room)
+    for contour, litera in contour_literas.items():
+        if key := _key(litera):
+            contours[key].add(contour)
+
+    summaries = {}
+    for key in records.keys() | contours.keys():
+        entries = records[key]
+        aggregates = [room for room in entries if room["litera_record"]]
+        individual = [room for room in entries if not room["litera_record"]]
+        aggregate = aggregates[0] if len(aggregates) == 1 else None
+        areas = [Decimal(room["area"]) for room in individual if room["area"] is not None]
+        known_area = sum(areas, Decimal(0))
+        total_area = aggregate["area"] if aggregate else None
+        if total_area is not None and Decimal(total_area) < known_area:
+            total_area = None
+        linked = {room["contour_id"] for room in individual}
+        incomplete = (len(areas) != len(individual) or bool(aggregates) or bool(contours[key] - linked))
+        area = total_area if total_area is not None else str(known_area) if areas else None
+
+        # A whole-litera contract can already account for the same space as the individual rows.
+        rented = [aggregate] if aggregate and aggregate["tenants"] else [room for room in individual if room["tenants"]]
+        rent_fact = (sum((Decimal(room["rent_fact"]) for room in rented), Decimal(0))
+                     if rented and all(room["rent_fact"] is not None for room in rented) else None)
+        fact_area = (sum((Decimal(room["area"]) for room in rented), Decimal(0))
+                     if rented and all(room["area"] is not None for room in rented) else None)
+        fact_rate = karta.fact_rate({"fact_area": fact_area, "rent_fact": rent_fact})
+        rate_records = [aggregate] if aggregate and aggregate["rate"] is not None else individual
+        rates = {Decimal(room["rate"]) for room in rate_records if room["rate"] is not None}
+        tenants = dict.fromkeys(tenant for room in rented for tenant, _ in by_premises[room["id"]])
+        summaries[key] = {
+            "area": area,
+            "area_complete": area is not None and (total_area is not None or not incomplete),
+            "tenants": ", ".join(tenants) or None,
+            "rent_fact": str(rent_fact) if rent_fact is not None else None,
+            "fact_rate": str(fact_rate) if fact_rate is not None else None,
+            "rate": str(next(iter(rates))) if len(rates) == 1 else None,
+            "rate_varies": len(rates) > 1,
+            "rate_partial": len(rates) == 1 and any(room["rate"] is None for room in rate_records),
+        }
+    return summaries
+
+
 async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
     _, room_ids, stair_ids = _technical_template()
     room_bindings, stair_bindings = _technical_bindings(room_ids, stair_ids)
@@ -313,6 +364,8 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
             "litera_profiles": {key: {"name": value.name, "parameters": value.parameters} for key, value in literas.items()}}
     if spaces:
         data["geometry"] = [space.drawing for space in spaces]
+    contour_literas = {key: assignments.get(key, room["drawingLitera"]) for key, room in room_ids.items()}
+    legacy_profiles = defaultdict(list)
     bound = {room.map_contour_id for room in premises if room.map_contour_id}
     for room in premises:
         leases = by_premises.get(room.id, [])
@@ -322,10 +375,19 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
         fact_rate = karta.fact_rate({"fact_area": area, "rent_fact": rent_fact})
         status = premises_status(room, bool(leases))
         fallback = room_bindings.get(str(room.id))
+        contour = room.map_contour_id or (fallback if fallback not in bound else None)
+        litera_key = _key(room.litera)
+        label, has_city = KRASNODAR_PREFIX.subn("", room.label.strip(), count=1)
+        has_litera_label = bool(has_city and litera_key and _key(label) == litera_key)
+        if has_litera_label and room.map_details:
+            legacy_profiles[litera_key].append(room)
+        if contour in contour_literas:
+            contour_literas[contour] = room.litera
         data["rooms"].append({
             "id": room.id,
-            "contour_id": room.map_contour_id or (fallback if fallback not in bound else None),
+            "contour_id": contour,
             "litera": room.litera,
+            "litera_record": not contour and has_litera_label,
             "label": room.label,
             "address": room.address,
             "occupied": room.is_occupied or bool(leases),
@@ -339,6 +401,20 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
             "rate": str(room.asking_rate) if room.asking_rate is not None else None,
             "map_reference": room.map_details,
         })
+    _, defaults = _registry_source()
+    for key, candidates in legacy_profiles.items():
+        if len(candidates) != 1:
+            continue
+        profile = data["litera_profiles"].get(key)
+        original = defaults.get(key, {})
+        if profile is None or profile["parameters"] == original:
+            source = candidates[0]
+            parameters = {field: value for field, value in source.map_details.items() if field in LITERA_FIELDS and value}
+            data["litera_profiles"][key] = {
+                "name": profile["name"] if profile else source.litera,
+                "parameters": {**(profile["parameters"] if profile else {}), **parameters},
+            }
+    data["litera_summaries"] = _technical_litera_summaries(data["rooms"], contour_literas, by_premises)
     data["stairs"] = [
         {"contour_id": key, "litera": assignments[key], "status": "tech"}
         for key in stair_ids if assignments.get(key)

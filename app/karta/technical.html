@@ -86,8 +86,9 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
 <label class="litera-picker">Литера <select id="litera-view"><option value="">Выберите литеру</option></select></label>
 <h2 id="title">Выберите помещение</h2><p id="message" class="status" role="status"></p>
 <div id="litera-summary" class="area-summary"></div><div id="room-details"></div>
+<details id="litera-profile" class="map-panel" hidden open><summary>Параметры литеры</summary><dl class="details"></dl></details>
+<details id="litera-rent" class="map-panel" hidden open><summary>Аренда по литере</summary><dl class="details"></dl></details>
 <details id="accounting-panel" class="map-panel" hidden open><summary>Записи БД без контура</summary><div id="accounting-rooms" class="map-list"></div></details>
-<details id="litera-profile" hidden><summary>Параметры литеры</summary><dl class="details"></dl></details>
 <details id="plan-panel" class="map-panel" hidden open><summary>Внутренний план</summary>
 <div id="generated-plans" class="generated-plans" aria-live="polite"></div></details>
 <p class="hint" id="planhint"></p>
@@ -12354,6 +12355,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   const descriptions = JSON.parse(element('plan-descriptions').textContent);
   let accountingRooms = [];
   let literaProfiles = {};
+  let literaSummaries = {};
   const noLitera = '__no_litera__';
 
   function recordStatus(status) {
@@ -12366,9 +12368,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
 
   function withAssignments(item, data = {}, fallbackStatus = 'unknown') {
     const litera = typeof data.litera === 'string' ? data.litera.trim() : '';
-    return {...item, label: data.label, area: data.area, ready: data.ready, readiness: data.readiness,
+    return {...item, label: data.label, area: data.area, readiness: data.readiness, literaRecord: data.litera_record,
       tenants: data.tenants, rent_fact: data.rent_fact, factRate: data.fact_rate, rate: data.rate,
-      state: data.state, comm: data.comm, purpose: data.purpose, doors: data.doors, look: data.look,
       address: data.address, occupied: data.occupied,
       mapReference: data.map_reference,
       siteUnassigned: data.site_unassigned === true, accountRecord: data.id != null,
@@ -12378,6 +12379,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   function loadData() {
     const data = JSON.parse(element('technical-map-data').textContent);
     literaProfiles = data.litera_profiles || {};
+    literaSummaries = data.litera_summaries || {};
     const stored = Array.isArray(data.geometry) ? data.geometry : null;
     const geometry = stored ? stored.filter(entry => !entry.location) : JSON.parse(element('room-geometry').textContent);
     if (stored) for (const room of geometry) {
@@ -12759,24 +12761,29 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     if (!item) return;
     if (item.accountRecord || !item.plan) card.append(statusBadge(item));
     const rows = [
-      ...(kind === 'room' ? [['Площадь помещения по БД', displayAmount(item.area, 'м²')]] : []),
+      ...(kind === 'room' ? [[item.literaRecord ? 'Площадь по записи литеры' : 'Площадь помещения по БД',
+        displayAmount(item.area, 'м²')]] : []),
       ['Литера', item.litera],
       ...(item.siteUnassigned ? [['Площадка в БД', 'Не назначена']] : []),
       ...(kind === 'room' ? rentDetails(item) : []),
       ...(item.accountRecord ? [
         ['Адрес', item.address],
-        ['Готовность', item.ready || (Object.hasOwn(readiness, item.readiness) && readiness[item.readiness])],
+        ['Готовность', Object.hasOwn(readiness, item.readiness) && readiness[item.readiness]],
         ['Статус аренды', item.status !== 'unknown' ? statuses[item.status].label :
           item.occupied ? 'Занято, действующего договора нет' : unknown],
       ] : []),
     ];
-    const description = item.mapReference || descriptions[item.plan] || {};
-    for (const [field, label] of [['state','Состояние'], ['comm','Коммуникации'], ['purpose','Назначение'],
-      ['doors','Двери'], ['look','Внешний вид']]) {
-      rows.push([label, item[field] || description[field]]);
-    }
+    const defaults = descriptions[item.plan] || {};
+    rows.push(...literaFields.filter(([field]) => item.mapReference?.[field] && item.mapReference[field] !== defaults[field])
+      .map(([field, label]) => [label + ' помещения', item.mapReference[field]]));
     const list = document.createElement('dl');
     list.className = 'details';
+    renderDetailRows(list, rows);
+    card.append(list);
+  }
+
+  function renderDetailRows(list, rows) {
+    list.replaceChildren();
     for (const [label, value] of rows) {
       const row = document.createElement('div');
       const term = document.createElement('dt');
@@ -12786,20 +12793,15 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       row.append(term, details);
       list.append(row);
     }
-    card.append(list);
   }
 
-  function renderAreaSummary(container, litera, entries) {
+  function renderAreaSummary(container, litera, summary) {
     container.replaceChildren();
     if (!litera) return;
-    const values = entries.map(room => room.area).filter(value => value != null && value !== '' && Number.isFinite(Number(value)));
-    const cents = values.reduce((sum, value) => sum + Math.round(Number(value) * 100), 0);
     const line = document.createElement('p');
-    line.textContent = 'Общая площадь литеры ' + litera + ' по БД: ' +
-      (values.length ? displayAmount(cents / 100, 'м²') : unknown);
-    if (values.length && values.length !== entries.length) {
-      line.append(' · указано для ' + values.length + ' из ' + entries.length);
-    }
+    line.textContent = (summary?.area != null && !summary.area_complete ? 'Известная площадь литеры ' : 'Общая площадь литеры ') +
+      litera + ' по БД: ' + displayAmount(summary?.area, 'м²');
+    if (summary?.area != null && !summary.area_complete) line.append(' · неполные данные');
     container.append(line);
   }
 
@@ -12830,23 +12832,22 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     }
   }
 
-  function renderLiteraProfile(key) {
-    const panel = element('litera-profile');
-    const list = panel.querySelector('dl');
+  const literaFields = [['state','Состояние'], ['comm','Коммуникации'], ['purpose','Назначение'],
+    ['doors','Двери'], ['look','Внешний вид'], ['note','Примечание']];
+
+  function renderLiteraDetails(key, name, summary) {
     const parameters = literaProfiles[key]?.parameters || {};
-    list.replaceChildren();
-    for (const [field, label] of [['state','Состояние'], ['comm','Коммуникации'], ['purpose','Назначение'],
-      ['doors','Двери'], ['look','Внешний вид'], ['note','Примечание']]) {
-      if (!parameters[field]) continue;
-      const row = document.createElement('div');
-      const term = document.createElement('dt');
-      const value = document.createElement('dd');
-      term.textContent = label;
-      value.textContent = parameters[field];
-      row.append(term, value);
-      list.append(row);
+    const profile = element('litera-profile');
+    profile.hidden = !name;
+    renderDetailRows(profile.querySelector('dl'), literaFields.map(([field, label]) => [label, parameters[field]]));
+    const rent = element('litera-rent');
+    rent.hidden = !summary || !(summary.tenants || summary.rate != null || summary.rate_varies);
+    if (!rent.hidden) {
+      const rows = rentDetails({...summary, factRate: summary.fact_rate});
+      if (summary.rate_varies) rows[3][1] = 'Разные ставки';
+      if (summary.rate_partial) rows[3][1] += ' · указана не для всех помещений';
+      renderDetailRows(rent.querySelector('dl'), rows);
     }
-    panel.hidden = !list.childElementCount;
   }
 
   function render() {
@@ -12860,6 +12861,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     for (const item of [...allRooms, ...stairs]) {
       for (const name of item.literas) names.set(literaKey(name), name);
     }
+    for (const [key, profile] of Object.entries(literaProfiles)) names.set(key, profile.name);
     selector.replaceChildren(new Option('Выберите литеру', ''));
     const sortedNames = [...names].sort((a, b) => a[1].localeCompare(b[1], 'ru', {numeric: true}));
     for (const [key, name] of sortedNames) {
@@ -12885,9 +12887,10 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const drawn = (litera ? rooms.filter(belongs) : item?.plan ? [item] : [])
       .sort((a, b) => a.floor - b.floor ||
         a.plan.localeCompare(b.plan, 'ru', {numeric: true}) || a.number - b.number);
-    renderAreaSummary(element('litera-summary'), litera, records);
+    const summary = literaSummaries[currentLitera];
+    renderAreaSummary(element('litera-summary'), litera, summary);
     renderDetails(item, currentTarget?.kind);
-    renderLiteraProfile(currentLitera);
+    renderLiteraDetails(currentLitera, litera, summary);
 
     // A selected unassigned contour can still be inspected as a local plan.
     const single = item && !litera && (item.plan || item.locations);
