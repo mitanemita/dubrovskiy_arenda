@@ -11709,7 +11709,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
           const clip=node('clipPath',{id:id+'clip-'+ci});clip.appendChild(node('path',{d:p,'clip-rule':'evenodd'}));defs.appendChild(clip);
           const g=node('g',{'clip-path':'url(#'+id+'clip-'+(ci++)+')'});layer.appendChild(g);layer=g;
         }
-        const background=node('path',{d:item.structure.footprint,fill:'#fff',stroke:'#607087','stroke-width':3,'data-stair-id':item.stair.id});
+        const background=node('path',{d:item.structure.footprint,fill:options.colorFor?.(item.stair) || '#fff',stroke:'#607087','stroke-width':3,'data-stair-id':item.stair.id});
         if(onStairClick) {background.style.cursor='pointer';background.addEventListener('click',()=>onStairClick(item.stair,item.location));}
         layer.appendChild(background);
         let lineLayer=node('g',{'pointer-events':'none'});layer.appendChild(lineLayer);
@@ -11729,7 +11729,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       }
       const labels=[];
       for(const item of part.filter(v=>v.kind==='room')) {
-        const p=node('polygon',{points:item.geometry.points,fill:'#fff',stroke:'#596a80','stroke-width':3,'stroke-linejoin':'round','data-room-id':item.room.id});
+        const p=node('polygon',{points:item.geometry.points,fill:options.colorFor?.(item.room) || '#fff',stroke:'#596a80','stroke-width':3,'stroke-linejoin':'round','data-room-id':item.room.id});
         const duplicate = chosen.some(other => other.kind === 'room' && other.room.id !== item.room.id &&
           other.floor === item.floor && other.room.number === item.room.number);
         const text=(duplicate ? item.room.plan+' ' : '')+'№'+item.room.number;
@@ -11891,7 +11891,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const overrides = data.overrides || {};
     rooms = geometry.map(room => {
       if (roomData.has(room.id)) return roomData.get(room.id);
-      return withAssignments(room, {litera: overrides[room.id]});
+      const litera = overrides[room.id];
+      return withAssignments(room, {litera, status: litera ? literaSummaries[literaKey(litera)]?.status : null});
     });
     const landings = stored ? stored.filter(entry => entry.location) :
       JSON.parse(element('stair-geometry').textContent).flatMap(stair => stair.locations.map(location => ({
@@ -12394,7 +12395,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     renderDynamicPlans({container: element('generated-plans'), svg, rooms: planRooms, stairs: planStairs,
       shapes, architecture, litera: single ? item.id : litera || '', geometryResults: planGeometry,
       planTitle: single ? (currentTarget.kind === 'room' ? roomName(item) : stairTitle(item)) : '',
-      normalize: literaKey,
+      normalize: literaKey, colorFor,
       onRoomClick: room => chooseTarget('room', rooms.find(entry => entry.id === room.id)),
       onStairClick: (stair, location) => chooseTarget('stair', stairs.find(entry => entry.id === stair.id), location),
       layoutLabel: (room, geometry, shape, label, level, rotated) => labelStyle(room, geometry, shape, getDetailBoxes(level), label, rotated)});
