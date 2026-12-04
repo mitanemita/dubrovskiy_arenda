@@ -221,20 +221,24 @@ async def map_litera(request):
             continue
         key = karta_service._key(litera)
         names.setdefault(key, litera)
-        label = f"{contour['plan']} №{contour['number']} · {contour['floor']} этаж"
+        label = f"№{contour['number']} · {contour['floor']} этаж"
         if room:
             shown.add(room["id"])
-            if room["label"] != label:
-                label += f" ({room['label']})"
-        else:
+        if room and room["area"] is not None:
+            label += f" · {room['area'].replace('.', ',')} м²"
+        elif (drawing_area := contour.get("drawingArea")) is not None:
+            source = "оценка по чертежу" if contour.get("drawingEstimated") else "по чертежу"
+            label += f" · {drawing_area.replace('.', ',')} м² ({source})"
+        if not room:
             label += " (без записи БД)"
         members[key].append(label)
     for row in data["rooms"]:
         if row["litera"] and row["id"] not in shown:
             key = karta_service._key(row["litera"])
             names.setdefault(key, row["litera"])
+            area = f" · {row['area'].replace('.', ',')} м²" if row["area"] is not None else ""
             detail = "запись на всю литеру" if row["litera_record"] else "без контура"
-            members[key].append(f"{row['label']} ({detail})")
+            members[key].append(f"{row['label']} ({detail}){area}")
     rows = []
     for key, name in sorted(names.items(), key=lambda item: alphabetical(item[1])):
         summary = summaries.get(key, {})

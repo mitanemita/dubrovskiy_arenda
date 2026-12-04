@@ -396,7 +396,7 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
     data = {"rooms": [], "stairs": [], "overrides": {key: name for key, name in assignments.items() if key in room_ids},
             "litera_profiles": {key: {"name": value.name, "parameters": dict(value.parameters)} for key, value in literas.items()}}
     if spaces:
-        data["geometry"] = [space.drawing for space in spaces]
+        data["geometry"] = [{**room_ids.get(space.contour_id, {}), **space.drawing} for space in spaces]
     contour_literas = {key: assignments.get(key, room["drawingLitera"]) for key, room in room_ids.items()}
     legacy_profiles = defaultdict(list)
     bound = {room.map_contour_id for room in premises if room.map_contour_id}
@@ -409,7 +409,10 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
         status = premises_status(room, bool(leases))
         fallback = room_bindings.get(str(room.id))
         contour = room.map_contour_id or (fallback if fallback not in bound else None)
-        litera = room.litera or contour_literas.get(contour)
+        if contour in data["overrides"]:
+            litera = data["overrides"][contour]
+        else:
+            litera = room.litera or contour_literas.get(contour)
         litera_key = _key(litera)
         label = KRASNODAR_PREFIX.sub("", room.label.strip(), count=1)
         label = re.sub(r"^литера\s+", "", label, flags=re.I)
@@ -484,7 +487,11 @@ async def update_technical_literas(session: AsyncSession, landlord_id: int, cont
 
 
 async def sync_directory_room(session: AsyncSession, room: Premises) -> None:
-    space = await session.get(MapSpace, (room.landlord_id, room.map_contour_id)) if room.map_contour_id else None
+    if not room.map_contour_id:
+        return
+    with session.no_autoflush:
+        await session.scalar(select(Landlord.id).where(Landlord.id == room.landlord_id).with_for_update())
+    space = await session.get(MapSpace, (room.landlord_id, room.map_contour_id))
     if space is not None:
         space.litera_key = await _ensure_litera(session, room.landlord_id, room.litera)
 

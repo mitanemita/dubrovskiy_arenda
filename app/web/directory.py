@@ -163,7 +163,7 @@ async def save(request):
                 await db.flush()
             for field in service.PREMISES_FIELDS:
                 raw = str(area) if field == "area" and area is not None else value(data, field)
-                await service.update_premises_field(db, obj.id, field, raw)
+                await service.update_premises_field(db, obj.id, field, raw, sync_map=False)
             readiness = value(data, "readiness")
             if readiness and readiness not in service.READINESS_LABELS:
                 raise ValueError("Выберите допустимую готовность.")

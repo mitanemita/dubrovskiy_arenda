@@ -69,7 +69,7 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
 <datalist id="editor-literas"></datalist>
 <button type="submit" class="primary" value="assign" disabled>Назначить</button>
 <button type="submit" value="clear" disabled>Снять литеру</button>
-<button type="button" id="editor-reset" disabled>Сбросить выбор</button>
+<button type="button" id="editor-reset" disabled>Сбросить выбор контуров</button>
 </div>
 <p id="editor-message" role="status" hidden></p>
 </form>
@@ -12164,8 +12164,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       }
       partRecords.sort((a,b)=>a.items[0].floor-b.items[0].floor || Math.min(...a.items.flatMap(v=>v.points.map(p=>p[1])))-Math.min(...b.items.flatMap(v=>v.points.map(p=>p[1]))));
     } else partRecords=components(chosen).map(items=>({items,component:null}));
-    const parts=partRecords.map(record=>record.items), partByFloor={}, collisions={};
-    for(const item of chosen) if(item.kind==='room')collisions[item.room.number]=(collisions[item.room.number]||0)+1;
+    const parts=partRecords.map(record=>record.items), partByFloor={};
     const detailBoxes={};
     for(const [key,details] of Object.entries(architecture)) {
       const floor=Number(key.split(':').pop());
@@ -12242,7 +12241,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       const labels=[];
       for(const item of part.filter(v=>v.kind==='room')) {
         const p=node('polygon',{points:item.geometry.points,fill:'#fff',stroke:'#596a80','stroke-width':3,'stroke-linejoin':'round','data-room-id':item.room.id});
-        const text=collisions[item.room.number]>1 ? item.room.plan+' №'+item.room.number : '№'+item.room.number;
+        const text='№'+item.room.number;
         const t=node('title');t.textContent='Помещение '+item.room.number+' · участок '+item.room.plan;p.appendChild(t);
         if(onRoomClick) {p.style.cursor='pointer';p.addEventListener('click',()=>onRoomClick(item.room));}
         // Mirror drawMap: constrain every room to its physical building, then
@@ -12502,9 +12501,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
         center[0] - halfWidth < box.x + box.width + 3 &&
         center[1] + halfHeight > box.y - 3 && center[1] - halfHeight < box.y + box.height + 3);
     };
-    const full = textOverride || (ambiguousNumber(room) ? room.plan + '.' + room.number : room.number) + ' · ' +
-      (room.litera || room.plan);
-    const short = ambiguousNumber(room) ? room.plan + '.' + room.number : String(room.number);
+    const short = String(room.number);
+    const full = textOverride || (room.litera ? short + ' · ' + room.litera : short);
     for (const [text, high, low] of [[full, 30, 24], [short, 30, 5]]) {
       for (let size = high; size >= low; size--) {
         for (const center of candidates) {
@@ -12514,11 +12512,6 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     }
     // The full room remains selectable even when it is too narrow for a label.
     return {text: '', size: 5, center: original};
-  }
-
-  function ambiguousNumber(room) {
-    return rooms.some(other => other.id !== room.id && other.number === room.number &&
-      other.literas.some(name => room.literas.some(value => literaKey(name) === literaKey(value))));
   }
 
   function rebuildGeometry() {
@@ -12678,7 +12671,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
             lineTarget.appendChild(line);
           });
           const caption = svgElement('text', {x: structure.center[0], y: structure.center[1], class: 'structure-label'});
-          caption.textContent = stair?.literas.length ? stair.literas.join('/') : structure.label;
+          caption.textContent = stair ? stair.litera : structure.label;
           structureLayer.appendChild(caption);
         }
         group.insertBefore(drawings, group.querySelector('.lbl'));
@@ -12726,7 +12719,16 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   }
 
   function roomName(room) {
-    return room.label || (room.plan ? room.plan + ' №' + room.number : 'Помещение');
+    return room.plan ? 'Помещение №' + room.number : room.label || 'Помещение';
+  }
+
+  function roomArea(room) {
+    if (room.area != null) return ['Площадь по БД', displayAmount(room.area, 'м²')];
+    if (room.drawingArea != null) {
+      return [room.drawingEstimated ? 'Оценочная площадь по чертежу' : 'Площадь по чертежу',
+        displayAmount(room.drawingArea, 'м²')];
+    }
+    return ['Площадь по БД', unknown];
   }
 
   function statusBadge(item) {
@@ -12764,27 +12766,29 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const heading = document.createElement('h3');
     heading.textContent = kind === 'room' ? roomName(item) : stairTitle(item);
     card.append(heading);
+    const rows = [['Литера', item.litera || 'Без литеры']];
+    if (kind === 'room') {
+      const area = roomArea(item);
+      rows.unshift(item.literaRecord ? ['Площадь по записи литеры', area[1]] : area);
+      if (item.plan && item.accountRecord) rows.push(['Название в справочнике', item.label]);
+    }
     if (kind === 'room' && item.plan && !item.accountRecord) {
       const notice = document.createElement('p');
       notice.className = 'hint';
       notice.textContent = 'К этому контуру не привязано помещение из справочника.';
       card.append(notice);
-      return;
     }
     if (item.accountRecord || !item.plan) card.append(statusBadge(item));
-    const rows = [
-      ...(kind === 'room' ? [[item.literaRecord ? 'Площадь по записи литеры' : 'Площадь помещения по БД',
-        displayAmount(item.area, 'м²')]] : []),
-      ['Литера', item.litera],
+    rows.push(
       ...(item.siteUnassigned ? [['Площадка в БД', 'Не назначена']] : []),
-      ...(kind === 'room' ? rentDetails(item) : []),
+      ...(kind === 'room' && item.accountRecord ? rentDetails(item) : []),
       ...(item.accountRecord ? [
         ['Адрес', item.address],
         ['Готовность', Object.hasOwn(readiness, item.readiness) && readiness[item.readiness]],
         ['Статус аренды', item.status !== 'unknown' ? statuses[item.status].label :
           item.occupied ? 'Занято, действующего договора нет' : unknown],
       ] : []),
-    ];
+    );
     const defaults = descriptions[item.plan] || {};
     rows.push(...literaFields.filter(([field]) => item.mapReference?.[field] && item.mapReference[field] !== defaults[field])
       .map(([field, label]) => [label + ' помещения', item.mapReference[field]]));
@@ -12926,9 +12930,11 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     element('planhint').textContent = litera && records.length && !drawn.length && !stairs.some(belongs) ?
       'Для этой литеры нет контура на карте.' : '';
     const list = element('rooms');
-    renderRoomList(list, 'Помещения на карте', drawn, room =>
-      room.plan + ' №' + room.number + ' · ' + room.floor + ' этаж · ' +
-      (room.accountRecord ? displayAmount(room.area, 'м²') : 'без записи БД'));
+    renderRoomList(list, 'Помещения на карте', drawn, room => {
+      const [label, area] = roomArea(room);
+      const source = area === unknown ? '' : ' (' + label.toLowerCase() + ')';
+      return roomName(room) + ' · ' + room.floor + ' этаж · ' + area + source;
+    });
     renderRoomList(element('accounting-rooms'), 'Записи БД без контура', records.filter(room => !room.plan), room =>
       roomName(room) + ' · ' + displayAmount(room.area, 'м²') +
       (room.siteUnassigned ? ' · площадка не назначена' : ''), true);
@@ -13003,7 +13009,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     element('edit-map').hidden = true;
     element('back-to-cabinet').textContent = 'Готово';
     editorForm.hidden = false;
-    if (params.get('saved') === '1') editorMessage('Изменения сохранены.');
+    if (params.get('saved') === 'assign') editorMessage('Литера назначена выбранным контурам.');
+    if (params.get('saved') === 'clear') editorMessage('Литера снята с выбранных контуров.');
     editorLitera.value = params.get('litera') || '';
     element('editor-reset').onclick = () => {
       picked.clear();
@@ -13036,7 +13043,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
         }
         const result = await response.json().catch(() => ({}));
         if (response.ok && result.ok) {
-          const next = new URLSearchParams({edit: '1', floor: String(floor), saved: '1'});
+          const next = new URLSearchParams({edit: '1', floor: String(floor), saved: action});
           if (action === 'assign') next.set('litera', litera);
           location.replace(location.pathname + '?' + next);
           return;
@@ -13052,6 +13059,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   }
 
   element('litera-view').onchange = event => { currentLitera = event.target.value; currentTarget = null; message(''); render(); };
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   stage.addEventListener('click', event => { event.preventDefault(); selectMapTarget(event.target); });
   stage.addEventListener('keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMapTarget(event.target); }
