@@ -12241,7 +12241,9 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       const labels=[];
       for(const item of part.filter(v=>v.kind==='room')) {
         const p=node('polygon',{points:item.geometry.points,fill:'#fff',stroke:'#596a80','stroke-width':3,'stroke-linejoin':'round','data-room-id':item.room.id});
-        const text='№'+item.room.number;
+        const duplicate = chosen.some(other => other.kind === 'room' && other.room.id !== item.room.id &&
+          other.floor === item.floor && other.room.number === item.room.number);
+        const text=(duplicate ? item.room.plan+' ' : '')+'№'+item.room.number;
         const t=node('title');t.textContent='Помещение '+item.room.number+' · участок '+item.room.plan;p.appendChild(t);
         if(onRoomClick) {p.style.cursor='pointer';p.addEventListener('click',()=>onRoomClick(item.room));}
         // Mirror drawMap: constrain every room to its physical building, then
@@ -12720,7 +12722,10 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   }
 
   function roomName(room) {
-    return room.plan ? 'Помещение №' + room.number : room.label || 'Помещение';
+    if (!room.plan) return room.label || 'Помещение';
+    const duplicate = room.litera && rooms.some(other => other.id !== room.id && other.floor === room.floor &&
+      other.number === room.number && literaKey(other.litera) === literaKey(room.litera));
+    return 'Помещение №' + room.number + (duplicate ? ' (' + room.plan + ' по чертежу)' : '');
   }
 
   function roomArea(room) {
@@ -12823,6 +12828,11 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       'Общая площадь литеры: ' + displayAmount(summary?.area, 'м²');
     if (summary?.area_uses_drawing) line.textContent += ' · включает площади по чертежу';
     container.append(line);
+    if (summary?.legacy_area != null) {
+      const legacy = document.createElement('p');
+      legacy.textContent = 'Площадь записи БД без контура: ' + displayAmount(summary.legacy_area, 'м²');
+      container.append(legacy);
+    }
     if (summary?.inventory_area != null) {
       const inventory = document.createElement('p');
       inventory.textContent = 'По составу помещений: ' + displayAmount(summary.inventory_area, 'м²');
@@ -12873,6 +12883,12 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       if (summary.fact_rate_partial) rows[2][1] += ' · по помещениям с указанной площадью';
       if (summary.rate_varies) rows[3][1] = 'Разные ставки';
       if (summary.rate_partial) rows[3][1] += ' · указана не для всех помещений';
+      if (summary.fact_rate_area != null) {
+        rows.splice(3, 0, ['Площадь для расчёта ставки', displayAmount(summary.fact_rate_area, 'м²')]);
+      }
+      if (summary.rent_per_total_area != null) {
+        rows.push(['Аренда на 1 м² всей литеры', displayAmount(summary.rent_per_total_area, '₽/м²')]);
+      }
       renderDetailRows(rent.querySelector('dl'), rows);
     }
   }
