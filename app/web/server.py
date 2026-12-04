@@ -144,7 +144,53 @@ async def directory(request):
                 f'{owner}{"".join(blocks)}</div>', signed_in=True)
 
 async def map_page(request):
-    return page("Карта базы", '<div class="section-head"><h1>Карта базы</h1><a href="/app/directory" class="button secondary">Помещения и литеры</a></div><iframe title="План помещений" src="/app/map/plan" sandbox="allow-scripts"></iframe>', signed_in=True)
+    return page("Карта базы", """<div class="section-head"><h1>Карта базы</h1>
+<div class="toolbar"><a href="/app/directory" class="button secondary">Помещения</a>
+<a href="/app/map/settings" class="button secondary">Настройки карты</a></div></div>
+<iframe title="План помещений" src="/app/map/plan" sandbox="allow-scripts"></iframe>""", signed_in=True)
+
+
+async def map_settings(request):
+    options = await karta_service.technical_contour_options(request["db"], request["landlord"])
+    floors = []
+    for floor in (1, 2):
+        checkboxes = "".join(
+            f'<label class="contour-choice" data-search-item><input name="contour" type="checkbox" value="{e(key)}">'
+            f'<span>{e(label)} <small>Литера {e(litera) if litera else "не назначена"}</small></span></label>'
+            for key, level, label, litera in sorted(options, key=lambda row: alphabetical(row[2]))
+            if level == floor
+        )
+        floors.append(f'<details class="panel" open><summary>{floor} этаж</summary>'
+                      f'<div class="contour-list">{checkboxes}</div></details>')
+    return page("Настройки карты", f"""<div class="section-head"><h1>Настройки карты</h1>
+<a class="button secondary" href="/app/map">Вернуться к карте</a></div>
+<form method="post" action="/app/map/settings" class="stack" data-filter-scope>
+<section class="panel"><h2>Переопределение литер</h2>
+<p>Выберите комнаты или лестницы, затем задайте им общую литеру.
+Связанные записи БД получат ту же литеру. Записи без связи с контуром редактируются в справочнике.</p>
+<div class="toolbar"><label>Новая литера<input name="litera" maxlength="32" placeholder="Например, К3"></label>
+<button name="action" value="assign">Назначить</button>
+<button name="action" value="clear" class="secondary">Снять литеру</button></div></section>
+<label>Поиск по номеру или литере<input type="search" data-filter></label>{"".join(floors)}</form>""", signed_in=True)
+
+
+async def map_save_settings(request):
+    form = await request.post()
+    action = form.get("action")
+    if action not in {"assign", "clear"}:
+        return finance_forms.form_error("Выберите действие.")
+    contours = form.getall("contour", [])
+    if not contours or any(not isinstance(key, str) or len(key) > 64 for key in contours):
+        return finance_forms.form_error("Выберите помещения или лестницы из списка.")
+    db = request["db"]
+    try:
+        litera = directory_service.normalize_litera(str(form.get("litera", "")), required=True) if action == "assign" else None
+        await karta_service.update_technical_literas(db, request["landlord"], contours, litera)
+        await db.commit()
+    except ValueError as exc:
+        await db.rollback()
+        return finance_forms.form_error(str(exc))
+    return web.HTTPSeeOther("/app/map")
 
 
 async def map_plan(request):
@@ -283,4 +329,6 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         web.post("/app/settings/reset", settings.reset),
         web.get("/app/map", map_page),
         web.get("/app/map/plan", map_plan),
+        web.get("/app/map/settings", map_settings),
+        web.post("/app/map/settings", map_save_settings),
     ])

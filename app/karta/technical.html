@@ -18,6 +18,15 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
 .details dt{color:#526075}.details dd{margin:0;overflow-wrap:anywhere}.room{justify-content:space-between}.room button{text-align:left}
 .stage polygon.map-room[data-status="unknown"]{stroke:#939dac;stroke-width:2;stroke-dasharray:6 4}
 .stage polygon.map-room[aria-pressed="true"],.stage polygon.map-room:hover,.stage polygon.map-room:focus{stroke:#173d95;stroke-width:5;stroke-dasharray:none}
+.status:empty,.hint:empty,.area-summary:empty{display:none}
+.area-summary{background:#f0f3f6;border-radius:8px;padding:8px 10px;margin-bottom:10px}
+.area-summary p{margin:4px 0}
+.map-panel{border-top:1px solid #dce2eb;margin-top:8px;padding:10px 0 2px}
+.map-panel summary{cursor:pointer;font-weight:650}
+.map-list{max-height:18rem;overflow:auto;margin-top:6px}
+.map-list .room{padding:4px 0}
+.map-list .room button{flex:1;background:#f8fafc;border:none}
+.map-list .room button[aria-pressed=true]{background:#e2e8f0}
 </style></head><body><main>
 <h1>Техническая карта Краснодара</h1>
 <noscript><p class="error">В этом просмотре отключены скрипты, поэтому кнопки карты не работают. Откройте страницу в браузере с поддержкой JavaScript.</p></noscript>
@@ -26,7 +35,15 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
 <p id="zoom-hint" class="hint hidden">Перемещайте увеличенную карту в стороны и вверх-вниз.</p>
 <ul id="legend" class="legend" aria-label="Статусы помещений"></ul>
 <div class="columns"><section class="card"><div class="viewport"><div class="stage" id="stage"><svg viewBox="550 441 3276 3322" preserveAspectRatio="none"><g class="f1"><polygon points="1334,481 1334,2157 726,2158 726,2795 590,2906 590,3509 786,3721 2180,3721 2230,3678 2311,3678 2313,3687 2318,3687 2319,3678 2638,3678 2781,3535 3225,3537 3226,3575 3331,3575 3334,3582 3338,3575 3597,3575 3597,3062 3691,3060 3691,1923 3773,1923 3773,1072 3704,1072 3704,481" fill="none" stroke="#000" stroke-width="5" stroke-linejoin="round" style="pointer-events:none;fill-opacity:1"/><a href="#i-М" data-k="М"><polygon class="c-notready" points="1336,598 1336,1197 1396,1242 1396,1275 1517,1275 1517,1025 1440,976 1440,598"/></a><a href="#i-Г3" data-k="Г3"><polygon class="c-free" points="1336,483 1336,598 1440,598 1440,885 1669,885 1669,483"/></a><a href="#i-К2" data-k="К2"><polygon class="c-free" points="1669,483 1669,892 1766,1044 1869,1044 1869,483"/></a><a href="#i-К1" data-k="К1"><polygon class="c-busy" points="1869,483 1869,1044 2443,1044 2443,483"/></a><a href="#i-К4" data-k="К4"><polygon class="c-notready" points="2443,483 2443,739 2915,739 2915,663 2986,662 2986,483"/></a><a href="#i-К3" data-k="К3"><polygon class="c-busy" points="2443,1044 2805,1044 2866,922 2895,919 2981,747 2981,739 2443,739"/></a><a href="#i-Л" data-k="Л"><polygon class="c-busy" points="3078,483 3078,739 3704,739 3704,483"/></a><a href="#i-Ж2" data-k="Ж2"><polygon class="c-busy" points="3598,1072 3773,1072 3773,1923 3652,1923 3651,1885 3598,1885"/></a><a href="#i-Ж1" data-k="Ж1"><polygon class="c-busy" points="3162,1072 3598,1072 3598,1885 3548.3,1885 3548.3,1908 3162,1908"/></a><a href="#i-З" data-k="З"><polygon class="c-build" points="3162,1371 2566,1371 2566,1590 2019,1590 2019,1908 3162,1908"/></a><a href="#i-П" data-k="П"><polygon class="c-busy" points="2019,1531 2019,1590 2566,1590 2566,1417 2133,1417"/></a><a href="#i-Е8" data-k="Е8"><polygon class="c-tech" points="3465.5,1908 3548.3,1908 3548.3,1885 3651,1885 3652,1923 3689,1923 3689,2026 3488.1,2026 3465.5,1984"/></a><a href="#i-Е4" data-k="Е4"><polygon class="c-free" points="3505.3,2026 3689,2026 3689,2595 3486.4,2595 3486.4,2339 3505.3,2338"/></a><a href="#i-Е3" data-k="Е3"><polygon class="c-busy" points="3486.4,2595 3486.4,2928 3601,2928 3601,2755 3689,2755 3689,2595"/></a><a href="#i-Е2" data-k="Е2"><polygon class="c-busy" points="3689,2755 3601,2755 3601,2928 3486.4,2928 3486.4,3096 3595,3096 3595,3058 3689,3058"/></a><a href="#i-Е1" data-k="Е1"><polygon class="c-closed" points="3486.4,3210 3595,3210 3595,3058 3689,3058 3689,3574 3595,3574 3595,3398 3486.4,3398"/></a><a href="#i-И1" data-k="И1"><polygon class="c-busy" points="1960,2268 1960,2420 2613,2420 2613,2323 2361,2323 2361,2190 2118,2190"/></a><a href="#i-И2" data-k="И2"><polygon class="c-busy" points="2361,2190 2361,2323 2613,2323 2613,2242 2544,2195 2541,2190"/></a><a href="#i-И7" data-k="И7"><polygon class="c-busy" points="2047,2552 2661,2552 2661,2471 2680,2470 2680,2420 2047,2420"/></a><a href="#i-И5" data-k="И5"><polygon class="c-free" points="2701,2190 2701,2244 2716,2244 2784,2293 2784,2307 2877,2307 2877,2190"/></a><a href="#i-И4" data-k="И4"><polygon class="c-free" points="2792,2307 2792,2420 3270,2420 3270,2307 3045,2307 3045,2190 2877,2190 2877,2307"/></a><a href="#i-И3" data-k="И3"><polygon class="c-free" points="3045,2190 3045,2307 3270,2307 3270,2246 3221,2190"/></a><a href="#i-И6" data-k="И6"><polygon class="c-busy" points="2798,2420 2798,2494 3322,2494 3322,2420"/></a><a href="#i-И8" data-k="И8"><polygon class="c-busy" points="2740,2420 2740,2614 2809,2649 2809,2697 2826,2714 2880,2714 2880,2494 2798,2494 2798,2420"/></a><a href="#i-О2" data-k="О2"><polygon class="c-busy" points="2880,2494 2880,2632 2974,2632 2974,2714 3229,2714 3229,2494"/></a><a href="#i-О1" data-k="О1"><polygon class="c-busy" points="2880,2632 2880,2894 3229,2894 3229,2714 2974,2714 2974,2632"/></a><a href="#i-А" data-k="А"><polygon class="c-busy" points="2368,2894 2368,3349 2897,3349 2897,2894"/></a><a href="#i-Д" data-k="Д"><polygon class="c-free" points="2897,2894 2897,3349 3229,3349 3229,2894"/></a><a href="#i-Н1" data-k="Н1"><polygon class="c-busy" points="2853,3349 2853,3535 3229,3535 3229,3349"/></a><a href="#i-Н2" data-k="Н2"><polygon class="c-busy" points="2400,3349 2400,3677 2639,3677 2781,3535 2853,3535 2853,3349"/></a><a href="#i-Р1" data-k="Р1"><polygon class="c-busy" points="1997,3553 1997,3720 2180,3720 2227,3680 2227,3672 2197,3626 2189,3626 2183,3630 2165,3630 2109,3553"/></a><a href="#i-Р2" data-k="Р2"><polygon class="c-free" points="1997,3553 1907,3553 1906,3644 1494,3644 1494,3720 1997,3720"/></a><a href="#i-T1" data-k="T1"><polygon class="c-tech" points="2541,2190 2544,2195 2613,2242 2613,2420 2680,2420 2680,2470 2661,2471 2661,2519 2740,2519 2740,2420 2792,2420 2792,2307 2784,2307 2784,2293 2716,2244 2701,2244 2701,2190"/></a><a href="#i-T2" data-k="T2"><polygon class="c-tech" points="2986,483 2986,662 2915,663 2915,739 3078,739 3078,483"/></a><a href="#i-T3" data-k="T3"><polygon class="c-tech" points="3456,3398 3456,3574 3595,3574 3595,3398"/></a><a href="#i-T4" data-k="T4"><polygon class="c-tech" points="1960,2307 1902,2307 1861,2647 1921,2647 1921,2557 1960,2556"/></a><a href="#i-T5" data-k="T5"><polygon class="c-tech" points="3486.4,3096 3486.4,3210 3595,3210 3595,3096"/></a><a href="#i-T6" data-k="T6"><polygon class="c-tech" points="723,3029 723,3120 795,3120 795,3029"/></a><g class="lbl"></g></g><g class="f2"><polygon points="1334,481 1334,2157 726,2158 726,2795 590,2906 590,3509 786,3721 2180,3721 2230,3678 2311,3678 2313,3687 2318,3687 2319,3678 2638,3678 2781,3535 3225,3537 3226,3575 3331,3575 3334,3582 3338,3575 3597,3575 3597,3062 3691,3060 3691,1972 3653,1971 3653,1926 3773,1923 3773,1072 3704,1072 3704,481" fill="none" stroke="#000" stroke-width="5" stroke-linejoin="round" style="pointer-events:none;fill-opacity:1"/><a href="#j-К6" data-k="2К6"><polygon class="c-busy" points="2445,742 2445,620 2527,620 2527,484 3085,484 3085,742"/></a><a href="#j-К5" data-k="2К5"><polygon class="c-busy" points="2445,742 2957,742 2806,1042 2445,1042"/></a><a href="#j-Ж3" data-k="2Ж3"><polygon class="c-notready" points="3598,1072 3773,1072 3773,1923 3652,1923 3651,1885 3598,1885"/></a><a href="#j-П" data-k="2П"><polygon class="c-busy" points="2017,1590 2017,1529 2132,1418 2568,1418 2568,1590"/></a><a href="#j-Е7" data-k="2Е7"><polygon class="c-notready" points="3507.9,1977 3690,1977 3690,3059 3595,3059 3595,3092 3485.2,3092 3485.2,2340 3506.6,2340"/></a><a href="#j-Е6" data-k="2Е6"><polygon class="c-free" points="3485.2,3213 3595,3213 3595,3444 3556.7,3444 3556.7,3399 3485.2,3399"/></a><a href="#j-Д" data-k="2Д"><polygon class="c-free" points="2896,3170 3230,3170 3230,3323 3050,3323 3050,3296 2896,3296"/></a><a href="#j-T7" data-k="2T7"><polygon class="c-tech" points="2986,486 3083,486 3083,584 3018,584 3018,545 2986,545"/></a><a href="#j-T8" data-k="2T8"><polygon class="c-tech" points="3485.2,3095 3595,3095 3595,3208 3485.2,3208"/></a><a href="#j-T9" data-k="2T9"><polygon class="c-tech" points="3050,3231 3138,3231 3138,3323 3050,3323"/></a><g class="lbl"></g></g></svg></div></div></section>
-<section class="card"><label class="litera-picker">Литера <select id="litera-view"><option value="">Выберите литеру</option></select></label><h2 id="title">Выберите помещение</h2><p id="message" class="status" role="status"></p><div id="room-details"></div><div id="litera-summary" class="hint"></div><div id="generated-plans" class="generated-plans" aria-live="polite"></div><p class="hint" id="planhint"></p><div id="rooms"></div>
+<section class="card map-sidebar">
+<label class="litera-picker">Литера <select id="litera-view"><option value="">Выберите литеру</option></select></label>
+<h2 id="title">Выберите помещение</h2><p id="message" class="status" role="status"></p>
+<div id="litera-summary" class="area-summary"></div><div id="room-details"></div>
+<details id="plan-panel" class="map-panel" hidden open><summary>Внутренний план</summary>
+<div id="generated-plans" class="generated-plans" aria-live="polite"></div></details>
+<p class="hint" id="planhint"></p>
+<details id="drawing-panel" class="map-panel" hidden open><summary>Помещения на чертеже</summary><div id="rooms" class="map-list"></div></details>
+<details id="accounting-panel" class="map-panel" hidden open><summary>Записи из базы</summary><div id="accounting-rooms" class="map-list"></div></details>
 </section></div>
 </main><!-- Кабинет заменяет содержимое блока при каждом запросе карты. -->
 <script id="technical-map-data" type="application/json">{"rooms":[],"stairs":[]}</script>
@@ -262,931 +279,1070 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
     "plan": "К6",
     "floor": 2,
     "number": 1,
-    "drawingLitera": "К6"
+    "drawingLitera": "К6",
+    "drawingArea": "112.7"
   },
   {
     "id": "room-2",
     "plan": "К6",
     "floor": 2,
     "number": 2,
-    "drawingLitera": "К6"
+    "drawingLitera": "К6",
+    "drawingArea": "9"
   },
   {
     "id": "room-3",
     "plan": "К6",
     "floor": 2,
     "number": 3,
-    "drawingLitera": "К6"
+    "drawingLitera": "К6",
+    "drawingArea": "22.8"
   },
   {
     "id": "room-4",
     "plan": "К6",
     "floor": 2,
     "number": 4,
-    "drawingLitera": "К6"
+    "drawingLitera": "К6",
+    "drawingArea": "6.4"
   },
   {
     "id": "room-5",
     "plan": "К6",
     "floor": 2,
     "number": 5,
-    "drawingLitera": "К6"
+    "drawingLitera": "К6",
+    "drawingArea": "16.3"
   },
   {
     "id": "room-6",
     "plan": "К5",
     "floor": 2,
     "number": 1,
-    "drawingLitera": "К5"
+    "drawingLitera": "К5",
+    "drawingArea": "29.6"
   },
   {
     "id": "room-7",
     "plan": "К5",
     "floor": 2,
     "number": 2,
-    "drawingLitera": "К5"
+    "drawingLitera": "К5",
+    "drawingArea": "20.8"
   },
   {
     "id": "room-8",
     "plan": "К5",
     "floor": 2,
     "number": 3,
-    "drawingLitera": "К5"
+    "drawingLitera": "К5",
+    "drawingArea": "46"
   },
   {
     "id": "room-9",
     "plan": "К5",
     "floor": 2,
     "number": 4,
-    "drawingLitera": "К5"
+    "drawingLitera": "К5",
+    "drawingArea": "5.8"
   },
   {
     "id": "room-10",
     "plan": "К5",
     "floor": 2,
     "number": 5,
-    "drawingLitera": "К5"
+    "drawingLitera": "К5",
+    "drawingArea": "5.8"
   },
   {
     "id": "room-11",
     "plan": "К5",
     "floor": 2,
     "number": 6,
-    "drawingLitera": "К5"
+    "drawingLitera": "К5",
+    "drawingArea": "12.4"
   },
   {
     "id": "room-12",
     "plan": "К5",
     "floor": 2,
     "number": 7,
-    "drawingLitera": "К5"
+    "drawingLitera": "К5",
+    "drawingArea": "21.7"
   },
   {
     "id": "room-13",
     "plan": "К5",
     "floor": 2,
     "number": 8,
-    "drawingLitera": "К5"
+    "drawingLitera": "К5",
+    "drawingArea": "21.4"
   },
   {
     "id": "room-14",
     "plan": "Ж3",
     "floor": 2,
     "number": 1,
-    "drawingLitera": "Ж3"
+    "drawingLitera": "Ж3",
+    "drawingArea": "35.2"
   },
   {
     "id": "room-15",
     "plan": "Ж3",
     "floor": 2,
     "number": 2,
-    "drawingLitera": "Ж3"
+    "drawingLitera": "Ж3",
+    "drawingArea": "44"
   },
   {
     "id": "room-16",
     "plan": "Ж3",
     "floor": 2,
     "number": 3,
-    "drawingLitera": "Ж3"
+    "drawingLitera": "Ж3",
+    "drawingArea": "11.5"
   },
   {
     "id": "room-17",
     "plan": "Ж3",
     "floor": 2,
     "number": 4,
-    "drawingLitera": "Ж3"
+    "drawingLitera": "Ж3",
+    "drawingArea": "5.3"
   },
   {
     "id": "room-18",
     "plan": "Ж3",
     "floor": 2,
     "number": 5,
-    "drawingLitera": "Ж3"
+    "drawingLitera": "Ж3",
+    "drawingArea": "1.1"
   },
   {
     "id": "room-19",
     "plan": "Ж3",
     "floor": 2,
     "number": 6,
-    "drawingLitera": "Ж3"
+    "drawingLitera": "Ж3",
+    "drawingArea": "1.1"
   },
   {
     "id": "room-20",
     "plan": "Ж3",
     "floor": 2,
     "number": 7,
-    "drawingLitera": "Ж3"
+    "drawingLitera": "Ж3",
+    "drawingArea": "16.3"
   },
   {
     "id": "room-21",
     "plan": "Ж3",
     "floor": 2,
     "number": 8,
-    "drawingLitera": "Ж3"
+    "drawingLitera": "Ж3",
+    "drawingArea": "2.6"
   },
   {
     "id": "room-22",
     "plan": "Ж3",
     "floor": 2,
     "number": 9,
-    "drawingLitera": "Ж3"
+    "drawingLitera": "Ж3",
+    "drawingArea": "16.3"
   },
   {
     "id": "room-23",
     "plan": "Ж3",
     "floor": 2,
     "number": 10,
-    "drawingLitera": "Ж3"
+    "drawingLitera": "Ж3",
+    "drawingArea": "2.8"
   },
   {
     "id": "room-24",
     "plan": "П",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "П"
+    "drawingLitera": "П",
+    "drawingArea": "61.8"
   },
   {
     "id": "room-25",
     "plan": "П",
     "floor": 2,
     "number": 2,
-    "drawingLitera": "П"
+    "drawingLitera": "П",
+    "drawingArea": "61.8"
   },
   {
     "id": "room-26",
     "plan": "П",
     "floor": 2,
     "number": 3,
-    "drawingLitera": "П"
+    "drawingLitera": "П",
+    "drawingArea": "6.7"
   },
   {
     "id": "room-29",
     "plan": "Е7",
     "floor": 2,
     "number": 1,
-    "drawingLitera": "Е7"
+    "drawingLitera": "Е7",
+    "drawingArea": "7.2"
   },
   {
     "id": "room-30",
     "plan": "Е7",
     "floor": 2,
     "number": 2,
-    "drawingLitera": "Е7"
+    "drawingLitera": "Е7",
+    "drawingArea": "5.6"
   },
   {
     "id": "room-31",
     "plan": "Е7",
     "floor": 2,
     "number": 3,
-    "drawingLitera": "Е7"
+    "drawingLitera": "Е7",
+    "drawingArea": "10.6"
   },
   {
     "id": "room-32",
     "plan": "Е7",
     "floor": 2,
     "number": 4,
-    "drawingLitera": "Е7"
+    "drawingLitera": "Е7",
+    "drawingArea": "34.2"
   },
   {
     "id": "room-33",
     "plan": "Е7",
     "floor": 2,
     "number": 5,
-    "drawingLitera": "Е7"
+    "drawingLitera": "Е7",
+    "drawingArea": "3.9"
   },
   {
     "id": "room-34",
     "plan": "Е7",
     "floor": 2,
     "number": 6,
-    "drawingLitera": "Е7"
+    "drawingLitera": "Е7",
+    "drawingArea": "16.7"
   },
   {
     "id": "room-35",
     "plan": "Е7",
     "floor": 2,
     "number": 7,
-    "drawingLitera": "Е7"
+    "drawingLitera": "Е7",
+    "drawingArea": "8.2"
   },
   {
     "id": "room-36",
     "plan": "Е7",
     "floor": 2,
     "number": 8,
-    "drawingLitera": "Е7"
+    "drawingLitera": "Е7",
+    "drawingArea": "10.4"
   },
   {
     "id": "room-37",
     "plan": "Е7",
     "floor": 2,
     "number": 9,
-    "drawingLitera": "Е7"
+    "drawingLitera": "Е7",
+    "drawingArea": "20.8"
   },
   {
     "id": "room-38",
     "plan": "Е7",
     "floor": 2,
     "number": 10,
-    "drawingLitera": "Е7"
+    "drawingLitera": "Е7",
+    "drawingArea": "2"
   },
   {
     "id": "room-39",
     "plan": "Е7",
     "floor": 2,
     "number": 11,
-    "drawingLitera": "Е7"
+    "drawingLitera": "Е7",
+    "drawingArea": "2"
   },
   {
     "id": "room-40",
     "plan": "Е6",
     "floor": 2,
     "number": 1,
-    "drawingLitera": "Е6"
+    "drawingLitera": "Е6",
+    "drawingArea": "35"
   },
   {
     "id": "room-41",
     "plan": "Е6",
     "floor": 2,
     "number": 2,
-    "drawingLitera": "Е6"
+    "drawingLitera": "Е6",
+    "drawingArea": "2"
   },
   {
     "id": "room-42",
     "plan": "Д",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Д"
+    "drawingLitera": "Д",
+    "drawingArea": "84"
   },
   {
     "id": "room-43",
     "plan": "Д",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "Д"
+    "drawingLitera": "Д",
+    "drawingArea": "32.3"
   },
   {
     "id": "room-44",
     "plan": "Д",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "Д"
+    "drawingLitera": "Д",
+    "drawingArea": "5.8"
   },
   {
     "id": "room-45",
     "plan": "Д",
     "floor": 1,
     "number": 4,
-    "drawingLitera": "Д"
+    "drawingLitera": "Д",
+    "drawingArea": "8.5"
   },
   {
     "id": "room-46",
     "plan": "Д",
     "floor": 1,
     "number": 5,
-    "drawingLitera": "Д"
+    "drawingLitera": "Д",
+    "drawingArea": "15.9"
   },
   {
     "id": "room-47",
     "plan": "Д",
     "floor": 1,
     "number": 6,
-    "drawingLitera": "Д"
+    "drawingLitera": "Д",
+    "drawingArea": "8.2"
   },
   {
     "id": "room-48",
     "plan": "Д",
     "floor": 1,
     "number": 7,
-    "drawingLitera": "Д"
+    "drawingLitera": "Д",
+    "drawingArea": "6.8"
   },
   {
     "id": "room-49",
     "plan": "Д",
     "floor": 1,
     "number": 8,
-    "drawingLitera": "Д"
+    "drawingLitera": "Д",
+    "drawingArea": "1.7"
   },
   {
     "id": "room-50",
     "plan": "Д",
     "floor": 1,
     "number": 9,
-    "drawingLitera": "Д"
+    "drawingLitera": "Д",
+    "drawingArea": "3.9"
   },
   {
     "id": "room-51",
     "plan": "Д",
     "floor": 2,
     "number": 10,
-    "drawingLitera": "Д"
+    "drawingLitera": "Д",
+    "drawingArea": "11"
   },
   {
     "id": "room-52",
     "plan": "Д",
     "floor": 2,
     "number": 11,
-    "drawingLitera": "Д"
+    "drawingLitera": "Д",
+    "drawingArea": "22.6"
   },
   {
     "id": "room-53",
     "plan": "М",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "М"
+    "drawingLitera": "М",
+    "drawingArea": "16.4"
   },
   {
     "id": "room-54",
     "plan": "М",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "М"
+    "drawingLitera": "М",
+    "drawingArea": "6.8"
   },
   {
     "id": "room-55",
     "plan": "М",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "М"
+    "drawingLitera": "М",
+    "drawingArea": "37.1"
   },
   {
     "id": "room-56",
     "plan": "Г3",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Г3"
+    "drawingLitera": "Г3",
+    "drawingArea": "80"
   },
   {
     "id": "room-57",
     "plan": "Г3",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "Г3"
+    "drawingLitera": "Г3",
+    "drawingArea": "8.6"
   },
   {
     "id": "room-58",
     "plan": "К2",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "К2"
+    "drawingLitera": "К2",
+    "drawingArea": "16.6"
   },
   {
     "id": "room-59",
     "plan": "К2",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "К2"
+    "drawingLitera": "К2",
+    "drawingArea": "46.3"
   },
   {
     "id": "room-60",
     "plan": "К1",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "К1"
+    "drawingLitera": "К1",
+    "drawingArea": "228.6"
   },
   {
     "id": "room-61",
     "plan": "К1",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "К1"
+    "drawingLitera": "К1",
+    "drawingArea": "20.1"
   },
   {
     "id": "room-62",
     "plan": "К4",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "К4"
+    "drawingLitera": "К4",
+    "drawingArea": "29.1"
   },
   {
     "id": "room-63",
     "plan": "К4",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "К4"
+    "drawingLitera": "К4",
+    "drawingArea": "66.1"
   },
   {
     "id": "room-64",
     "plan": "К4",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "К4"
+    "drawingLitera": "К4",
+    "drawingArea": "8"
   },
   {
     "id": "room-65",
     "plan": "К4",
     "floor": 1,
     "number": 4,
-    "drawingLitera": "К4"
+    "drawingLitera": "К4",
+    "drawingArea": "45.6"
   },
   {
     "id": "room-66",
     "plan": "К4",
     "floor": 1,
     "number": 5,
-    "drawingLitera": "К4"
+    "drawingLitera": "К4",
+    "drawingArea": "1.4"
   },
   {
     "id": "room-67",
     "plan": "К3",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "К3"
+    "drawingLitera": "К3",
+    "drawingArea": "57"
   },
   {
     "id": "room-68",
     "plan": "К3",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "К3"
+    "drawingLitera": "К3",
+    "drawingArea": "36"
   },
   {
     "id": "room-69",
     "plan": "К3",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "К3"
+    "drawingLitera": "К3",
+    "drawingArea": "16.3"
   },
   {
     "id": "room-70",
     "plan": "К3",
     "floor": 1,
     "number": 4,
-    "drawingLitera": "К3"
+    "drawingLitera": "К3",
+    "drawingArea": "43.6"
   },
   {
     "id": "room-71",
     "plan": "К3",
     "floor": 1,
     "number": 5,
-    "drawingLitera": "К3"
+    "drawingLitera": "К3",
+    "drawingArea": "6"
   },
   {
     "id": "room-72",
     "plan": "Л",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Л"
+    "drawingLitera": "Л",
+    "drawingArea": "29.52"
   },
   {
     "id": "room-73",
     "plan": "Л",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "Л"
+    "drawingLitera": "Л",
+    "drawingArea": "16.8"
   },
   {
     "id": "room-74",
     "plan": "Л",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "Л"
+    "drawingLitera": "Л",
+    "drawingArea": "24.96"
   },
   {
     "id": "room-75",
     "plan": "Л",
     "floor": 1,
     "number": 4,
-    "drawingLitera": "Л"
+    "drawingLitera": "Л",
+    "drawingArea": "8.84"
   },
   {
     "id": "room-76",
     "plan": "Л",
     "floor": 1,
     "number": 5,
-    "drawingLitera": "Л"
+    "drawingLitera": "Л",
+    "drawingArea": "6.46"
   },
   {
     "id": "room-77",
     "plan": "Л",
     "floor": 1,
     "number": 6,
-    "drawingLitera": "Л"
+    "drawingLitera": "Л",
+    "drawingArea": "6.12"
   },
   {
     "id": "room-78",
     "plan": "Л",
     "floor": 1,
     "number": 7,
-    "drawingLitera": "Л"
+    "drawingLitera": "Л",
+    "drawingArea": "61.4"
   },
   {
     "id": "room-79",
     "plan": "Ж2",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Ж2"
+    "drawingLitera": "Ж2",
+    "drawingArea": "139"
   },
   {
     "id": "room-80",
     "plan": "Ж2",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "Ж2"
+    "drawingLitera": "Ж2",
+    "drawingArea": "15.7"
   },
   {
     "id": "room-81",
     "plan": "Ж2",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "Ж2"
+    "drawingLitera": "Ж2",
+    "drawingArea": "23.7"
   },
   {
     "id": "room-82",
     "plan": "Ж2",
     "floor": 1,
     "number": 4,
-    "drawingLitera": "Ж2"
+    "drawingLitera": "Ж2",
+    "drawingArea": "6"
   },
   {
     "id": "room-83",
     "plan": "Ж2",
     "floor": 1,
     "number": 5,
-    "drawingLitera": "Ж2"
+    "drawingLitera": "Ж2",
+    "drawingArea": "22.2"
   },
   {
     "id": "room-84",
     "plan": "Ж2",
     "floor": 1,
     "number": 6,
-    "drawingLitera": "Ж2"
+    "drawingLitera": "Ж2",
+    "drawingArea": "7.7"
   },
   {
     "id": "room-85",
     "plan": "Е4",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Е4"
+    "drawingLitera": "Е4",
+    "drawingArea": "39.2"
   },
   {
     "id": "room-86",
     "plan": "Е4",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "Е4"
+    "drawingLitera": "Е4",
+    "drawingArea": "1"
   },
   {
     "id": "room-87",
     "plan": "Е4",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "Е4"
+    "drawingLitera": "Е4",
+    "drawingArea": "12.8"
   },
   {
     "id": "room-88",
     "plan": "Е4",
     "floor": 1,
     "number": 4,
-    "drawingLitera": "Е4"
+    "drawingLitera": "Е4",
+    "drawingArea": "11.58"
   },
   {
     "id": "room-89",
     "plan": "Е4",
     "floor": 1,
     "number": 5,
-    "drawingLitera": "Е4"
+    "drawingLitera": "Е4",
+    "drawingArea": "3.54"
   },
   {
     "id": "room-90",
     "plan": "Е4",
     "floor": 1,
     "number": 6,
-    "drawingLitera": "Е4"
+    "drawingLitera": "Е4",
+    "drawingArea": "3.2"
   },
   {
     "id": "room-91",
     "plan": "Е3",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Е3"
+    "drawingLitera": "Е3",
+    "drawingArea": "6.1"
   },
   {
     "id": "room-92",
     "plan": "Е3",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "Е3"
+    "drawingLitera": "Е3",
+    "drawingArea": "9.3"
   },
   {
     "id": "room-93",
     "plan": "Е3",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "Е3"
+    "drawingLitera": "Е3",
+    "drawingArea": "16.7"
   },
   {
     "id": "room-94",
     "plan": "Е3",
     "floor": 1,
     "number": 4,
-    "drawingLitera": "Е3"
+    "drawingLitera": "Е3",
+    "drawingArea": "8.7"
   },
   {
     "id": "room-95",
     "plan": "Е3",
     "floor": 1,
     "number": 5,
-    "drawingLitera": "Е3"
+    "drawingLitera": "Е3",
+    "drawingArea": "0.9"
   },
   {
     "id": "room-96",
     "plan": "Е3",
     "floor": 1,
     "number": 6,
-    "drawingLitera": "Е3"
+    "drawingLitera": "Е3",
+    "drawingArea": "11.3"
   },
   {
     "id": "room-97",
     "plan": "Е2",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Е2"
+    "drawingLitera": "Е2",
+    "drawingArea": "7.3"
   },
   {
     "id": "room-98",
     "plan": "Е2",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "Е2"
+    "drawingLitera": "Е2",
+    "drawingArea": "25.1"
   },
   {
     "id": "room-99",
     "plan": "Е2",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "Е2"
+    "drawingLitera": "Е2",
+    "drawingArea": "6"
   },
   {
     "id": "room-100",
     "plan": "Е2",
     "floor": 1,
     "number": 4,
-    "drawingLitera": "Е2"
+    "drawingLitera": "Е2",
+    "drawingArea": "1.6"
   },
   {
     "id": "room-101",
     "plan": "Е1",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Е1"
+    "drawingLitera": "Е1",
+    "unmatchedSourceArea": "4.6"
   },
   {
     "id": "room-102",
     "plan": "Е1",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "Е1"
+    "drawingLitera": "Е1",
+    "unmatchedSourceArea": "15.2"
   },
   {
     "id": "room-103",
     "plan": "Е1",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "Е1"
+    "drawingLitera": "Е1",
+    "unmatchedSourceArea": "8.1"
   },
   {
     "id": "room-104",
     "plan": "И1",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "И1"
+    "drawingLitera": "И1",
+    "drawingArea": "10"
   },
   {
     "id": "room-105",
     "plan": "И1",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "И1"
+    "drawingLitera": "И1",
+    "drawingArea": "21.9"
   },
   {
     "id": "room-106",
     "plan": "И1",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "И1"
+    "drawingLitera": "И1",
+    "drawingArea": "50.6"
   },
   {
     "id": "room-107",
     "plan": "И1",
     "floor": 1,
     "number": 4,
-    "drawingLitera": "И1"
+    "drawingLitera": "И1",
+    "drawingArea": "5"
   },
   {
     "id": "room-108",
     "plan": "И1",
     "floor": 1,
     "number": 5,
-    "drawingLitera": "И1"
+    "drawingLitera": "И1",
+    "drawingArea": "3.1"
   },
   {
     "id": "room-109",
     "plan": "И2",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "И2"
+    "drawingLitera": "И2",
+    "drawingArea": "24.8"
   },
   {
     "id": "room-110",
     "plan": "И7",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "И7"
+    "drawingLitera": "И7",
+    "drawingArea": "63"
   },
   {
     "id": "room-111",
     "plan": "И7",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "И7"
+    "drawingLitera": "И7",
+    "drawingArea": "82.5"
   },
   {
     "id": "room-112",
     "plan": "И5",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "И5"
+    "drawingLitera": "И5",
+    "drawingArea": "16.7"
   },
   {
     "id": "room-113",
     "plan": "И4",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "И4"
+    "drawingLitera": "И4",
+    "drawingArea": "22.2"
   },
   {
     "id": "room-114",
     "plan": "И4",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "И4"
+    "drawingLitera": "И4",
+    "drawingArea": "50.6"
   },
   {
     "id": "room-115",
     "plan": "И3",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "И3"
+    "drawingLitera": "И3",
+    "drawingArea": "19.8"
   },
   {
     "id": "room-116",
     "plan": "И6",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "И6"
+    "drawingLitera": "И6",
+    "drawingArea": "12",
+    "drawingEstimated": true
   },
   {
     "id": "room-117",
     "plan": "И6",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "И6"
+    "drawingLitera": "И6",
+    "drawingArea": "30",
+    "drawingEstimated": true
   },
   {
     "id": "room-118",
     "plan": "И6",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "И6"
+    "drawingLitera": "И6",
+    "drawingArea": "12",
+    "drawingEstimated": true
   },
   {
     "id": "room-119",
     "plan": "И6",
     "floor": 1,
     "number": 4,
-    "drawingLitera": "И6"
+    "drawingLitera": "И6",
+    "drawingArea": "8",
+    "drawingEstimated": true
   },
   {
     "id": "room-120",
     "plan": "И8",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "И8"
+    "drawingLitera": "И8",
+    "drawingArea": "50",
+    "drawingEstimated": true
   },
   {
     "id": "room-121",
     "plan": "И8",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "И8"
+    "drawingLitera": "И8",
+    "drawingArea": "10",
+    "drawingEstimated": true
   },
   {
     "id": "room-122",
     "plan": "О2",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "О2"
+    "drawingLitera": "О2",
+    "drawingArea": "70.1"
   },
   {
     "id": "room-123",
     "plan": "О2",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "О2"
+    "drawingLitera": "О2",
+    "drawingArea": "27.5"
   },
   {
     "id": "room-124",
     "plan": "О1",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "О1"
+    "drawingLitera": "О1",
+    "drawingArea": "71.7"
   },
   {
     "id": "room-125",
     "plan": "О1",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "О1"
+    "drawingLitera": "О1",
+    "drawingArea": "13.3"
   },
   {
     "id": "room-126",
     "plan": "А",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "А"
+    "drawingLitera": "А",
+    "drawingArea": "284.6"
   },
   {
     "id": "room-127",
     "plan": "Н1",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Н1"
+    "drawingLitera": "Н1",
+    "drawingArea": "120"
   },
   {
     "id": "room-128",
     "plan": "Н2",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Н2"
+    "drawingLitera": "Н2",
+    "drawingArea": "97"
   },
   {
     "id": "room-129",
     "plan": "Н2",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "Н2"
+    "drawingLitera": "Н2",
+    "drawingArea": "50"
   },
   {
     "id": "room-130",
     "plan": "Н2",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "Н2"
+    "drawingLitera": "Н2",
+    "drawingArea": "3"
   },
   {
     "id": "room-131",
     "plan": "Р1",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Р1"
+    "drawingLitera": "Р1",
+    "drawingArea": "26.8"
   },
   {
     "id": "room-132",
     "plan": "Р2",
     "floor": 1,
     "number": 1,
-    "drawingLitera": "Р2"
+    "drawingLitera": "Р2",
+    "drawingArea": "5.8"
   },
   {
     "id": "room-133",
     "plan": "Р2",
     "floor": 1,
     "number": 2,
-    "drawingLitera": "Р2"
+    "drawingLitera": "Р2",
+    "drawingArea": "24.1"
   },
   {
     "id": "room-134",
     "plan": "Р2",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "Р2"
+    "drawingLitera": "Р2",
+    "drawingArea": "17.4"
   },
   {
     "id": "room-135",
     "plan": "T2",
     "floor": 1,
     "number": 14,
-    "drawingLitera": null
+    "drawingLitera": null,
+    "drawingArea": "1.21"
   },
   {
     "id": "room-136",
@@ -1263,7 +1419,9 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
     "plan": "К1",
     "floor": 1,
     "number": 3,
-    "drawingLitera": "К1"
+    "drawingLitera": "К1",
+    "drawingArea": "12.1",
+    "drawingEstimated": true
   }
 ]</script><script id="stair-geometry" type="application/json">[
   {
@@ -12013,7 +12171,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
           const clip=node('clipPath',{id:id+'clip-'+ci});clip.appendChild(node('path',{d:p,'clip-rule':'evenodd'}));defs.appendChild(clip);
           const g=node('g',{'clip-path':'url(#'+id+'clip-'+(ci++)+')'});layer.appendChild(g);layer=g;
         }
-        const background=node('path',{d:item.structure.footprint,fill:options.colorFor ? options.colorFor(item.stair) : '#f2f5fa',stroke:'#607087','stroke-width':3,'data-stair-id':item.stair.id});
+        const background=node('path',{d:item.structure.footprint,fill:'#fff',stroke:'#607087','stroke-width':3,'data-stair-id':item.stair.id});
         if(onStairClick) {background.style.cursor='pointer';background.addEventListener('click',()=>onStairClick(item.stair,item.location));}
         layer.appendChild(background);
         let lineLayer=node('g',{'pointer-events':'none'});layer.appendChild(lineLayer);
@@ -12033,7 +12191,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       }
       const labels=[];
       for(const item of part.filter(v=>v.kind==='room')) {
-        const p=node('polygon',{points:item.geometry.points,fill:options.colorFor ? options.colorFor(item.room) : '#f2f5fa',stroke:'#596a80','stroke-width':3,'stroke-linejoin':'round','data-room-id':item.room.id});
+        const p=node('polygon',{points:item.geometry.points,fill:'#fff',stroke:'#596a80','stroke-width':3,'stroke-linejoin':'round','data-room-id':item.room.id});
         const text=collisions[item.room.number]>1 ? item.room.plan+' №'+item.room.number : '№'+item.room.number;
         const t=node('title');t.textContent='Помещение '+item.room.number+' · участок '+item.room.plan;p.appendChild(t);
         if(onRoomClick) {p.style.cursor='pointer';p.addEventListener('click',()=>onRoomClick(item.room));}
@@ -12126,12 +12284,12 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   }
 
   const statuses = {
-    busy: {label: 'Арендовано', color: '#3b6fe0'},
-    free: {label: 'Свободно, готово к сдаче', color: '#2eb872'},
-    notready: {label: 'Не готово к сдаче', color: '#e8a020'},
-    closed: {label: 'Не сдаётся', color: '#8a909e'},
-    tech: {label: 'Техническое', color: '#b9bec9'},
-    build: {label: 'Идёт стройка', color: '#d14b4b'},
+    busy: {label: 'Арендовано', color: '#b0c6e8'},
+    free: {label: 'Свободно, готово к сдаче', color: '#b8d7c1'},
+    notready: {label: 'Не готово к сдаче', color: '#e6cda3'},
+    closed: {label: 'Не сдаётся', color: '#c6c8cf'},
+    tech: {label: 'Техническое', color: '#d7dae0'},
+    build: {label: 'Идёт стройка', color: '#e3baba'},
     unknown: {label: 'Нет данных', color: '#ffffff'},
   };
   const readiness = {
@@ -12140,6 +12298,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   };
   const descriptions = JSON.parse(element('plan-descriptions').textContent);
   let accountingRooms = [];
+  const noLitera = '__no_litera__';
 
   function recordStatus(status) {
     return Object.hasOwn(statuses, status) ? status : 'unknown';
@@ -12154,7 +12313,9 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     return {...item, label: data.label, area: data.area, ready: data.ready, readiness: data.readiness,
       tenants: data.tenants, rent_fact: data.rent_fact, rate: data.rate,
       state: data.state, comm: data.comm, purpose: data.purpose, doors: data.doors, look: data.look,
+      address: data.address, occupied: data.occupied,
       mapReference: data.map_reference,
+      siteUnassigned: data.site_unassigned === true, accountRecord: data.id != null,
       litera, literas: litera ? [litera] : [], status: recordStatus(data.status ?? fallbackStatus)};
   }
 
@@ -12180,13 +12341,15 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       return entry;
     });
     const stairData = new Map(data.stairs.map(record => [record.contour_id, record]));
+    const overrides = data.overrides || {};
     rooms = geometry.map(room => {
       if (roomData.has(room.id)) return roomData.get(room.id);
       // A building-level entry can group and colour the drawing as a whole,
       // but does not identify a particular room or supply its individual area.
-      const group = room.drawingLitera && groups.get(literaKey(room.drawingLitera));
+      const litera = Object.hasOwn(overrides, room.id) ? overrides[room.id] : room.drawingLitera;
+      const group = litera && groups.get(literaKey(litera));
       const status = group?.statuses.size === 1 ? [...group.statuses][0] : 'unknown';
-      return withAssignments(room, {litera: group?.name || room.drawingLitera, status});
+      return withAssignments(room, {litera: group?.name || litera, status});
     });
     stairs = JSON.parse(element('stair-geometry').textContent).flatMap(stair => stair.locations.map(location => {
       const id = 'stair-' + stair.id + '@' + location.floor;
@@ -12521,18 +12684,25 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const card = element('room-details');
     card.replaceChildren();
     if (!item) return;
-    card.append(statusBadge(item));
+    if (item.accountRecord || !item.plan) card.append(statusBadge(item));
     const rows = [
       ['Литера', item.litera],
-      ['Площадь', displayAmount(item.area, 'м²')],
-      ['Готовность', item.ready || (Object.hasOwn(readiness, item.readiness) && readiness[item.readiness])],
-      ['Статус аренды', item.status === 'unknown' ? unknown : statuses[item.status].label],
-      ['Арендатор', item.tenants],
-      ['Фактическая арендная плата', displayAmount(item.rent_fact, '₽/мес.')],
-      ['Предполагаемая ставка', displayAmount(item.rate, '₽/м²')],
+      ...(item.accountRecord ? [['Площадь в БД', displayAmount(item.area, 'м²')]] : []),
+      ...(item.plan ? [[item.drawingEstimated ? 'Оценка площади по чертежу' : 'Площадь по чертежу',
+        displayAmount(item.drawingArea, 'м²')]] : []),
+      ...(item.siteUnassigned ? [['Площадка в БД', 'Не назначена']] : []),
+      ...(item.accountRecord ? [
+        ['Адрес', item.address],
+        ['Арендатор', item.tenants],
+        ['Фактическая арендная плата', displayAmount(item.rent_fact, '₽/мес.')],
+        ['Предполагаемая ставка', displayAmount(item.rate, '₽/м²')],
+        ['Готовность', item.ready || (Object.hasOwn(readiness, item.readiness) && readiness[item.readiness])],
+        ['Статус аренды', item.status !== 'unknown' ? statuses[item.status].label :
+          item.occupied ? 'Занято, действующего договора нет' : unknown],
+      ] : []),
     ];
     const description = item.mapReference || descriptions[item.plan] || {};
-    if (item.area == null && description.estimated_area != null) {
+    if (item.drawingArea == null && item.area == null && description.estimated_area != null) {
       rows.push(['Справочная оценка площади', displayAmount(description.estimated_area, 'м²')]);
     }
     for (const [field, label] of [['state','Состояние'], ['comm','Коммуникации'], ['purpose','Назначение'],
@@ -12554,6 +12724,37 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     card.append(list);
   }
 
+  function appendAreaSummary(container, title, entries, readArea) {
+    if (!entries.length) return;
+    const values = entries.map(readArea).filter(value => value != null && value !== '' && Number.isFinite(Number(value)));
+    const cents = values.reduce((sum, value) => sum + Math.round(Number(value) * 100), 0);
+    const line = document.createElement('p');
+    line.textContent = title + ': ' + (values.length ? displayAmount(cents / 100, 'м²') : unknown);
+    if (values.length && values.length !== entries.length) {
+      line.append(' · указано для ' + values.length + ' из ' + entries.length);
+    }
+    container.append(line);
+  }
+
+  function renderRoomList(container, title, entries, kind, buttonText, choose) {
+    container.replaceChildren();
+    container.parentElement.hidden = !entries.length;
+    if (!entries.length) return;
+    container.parentElement.querySelector('summary').textContent = title + ' · ' + entries.length;
+    for (const entry of entries) {
+      const row = document.createElement('div');
+      row.className = 'room';
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.textContent = buttonText(entry);
+      link.setAttribute('aria-pressed', String(currentTarget?.item === entry && currentTarget.kind === kind));
+      link.onclick = () => choose(entry);
+      row.append(link);
+      if (entry.accountRecord) row.append(statusBadge(entry));
+      container.append(row);
+    }
+  }
+
   function render() {
     stage.classList.toggle('second', floor === 2);
     drawMap();
@@ -12567,24 +12768,41 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     for (const [key, name] of [...names].sort((a, b) => a[1].localeCompare(b[1], 'ru', {numeric: true}))) {
       selector.add(new Option(name, key));
     }
+    const uncategorized = accountingRooms.filter(room => !room.litera);
+    if (uncategorized.length) selector.add(new Option('Записи БД без литеры', noLitera));
     selector.value = currentLitera;
     const litera = names.get(currentLitera);
     const item = currentTarget?.item;
     element('title').textContent = item ? (currentTarget.kind === 'room' ? roomName(item) : stairTitle(item)) :
       litera ? 'Литера ' + litera : 'Выберите помещение или литеру';
+    if (!item && currentLitera === noLitera) element('title').textContent = 'Записи БД без литеры';
     renderDetails(item);
     const belongs = entry => entry.literas.some(name => literaKey(name) === currentLitera);
-    const records = currentLitera ? accountingRooms.filter(belongs) : [];
-    const found = records.length ? records : currentLitera ? rooms.filter(belongs) : [];
-    found.sort((a, b) => roomName(a).localeCompare(roomName(b), 'ru', {numeric: true}));
-    const knownArea = found.filter(room => room.area != null && room.area !== '' && Number.isFinite(Number(room.area)));
-    const total = knownArea.reduce((sum, room) => sum + Math.round(Number(room.area) * 100), 0);
-    const complete = found.length > 0 && found.length === knownArea.length;
+    const compareRooms = (a, b) => roomName(a).localeCompare(roomName(b), 'ru', {numeric: true});
+    const records = (currentLitera === noLitera ? uncategorized : litera ? accountingRooms.filter(belongs) : [])
+      .sort(compareRooms);
+    const drawn = (litera ? rooms.filter(belongs) : item?.plan ? [item] : [])
+      .sort((a, b) => a.floor - b.floor ||
+        a.plan.localeCompare(b.plan, 'ru', {numeric: true}) || a.number - b.number);
     const summary = element('litera-summary');
-    summary.textContent = litera ? (item ? 'Литера ' + litera + ' · ' : '') +
-      'Общая площадь: ' + (complete ? displayAmount(total / 100, 'м²') : unknown) : '';
-    if (litera && !complete && knownArea.length) {
-      summary.append(' · указано для ' + knownArea.length + ' из ' + found.length + ' помещений: ' + displayAmount(total / 100, 'м²'));
+    summary.replaceChildren();
+    if (litera) {
+      appendAreaSummary(summary, 'Указанная площадь по чертежу', drawn, room => room.drawingArea);
+      if (drawn.some(room => room.drawingEstimated)) {
+        const estimate = document.createElement('p');
+        estimate.textContent = 'Сумма по чертежу включает оценки, отмеченные в списке.';
+        summary.append(estimate);
+      }
+      const unmatched = drawn.filter(room => room.unmatchedSourceArea != null);
+      if (unmatched.length) {
+        const note = document.createElement('p');
+        note.textContent = 'Справочные площади Е1 без подтверждённых номеров: ' +
+          unmatched.map(room => displayAmount(room.unmatchedSourceArea, 'м²')).join(', ') + '.';
+        summary.append(note);
+      }
+      appendAreaSummary(summary, 'Площадь по записям БД', records.filter(room => !room.siteUnassigned), room => room.area);
+      appendAreaSummary(summary, 'Площадь по записям БД без площадки',
+        records.filter(room => room.siteUnassigned), room => room.area);
     }
 
     // A selected unassigned contour can still be inspected as a local plan.
@@ -12600,26 +12818,28 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     renderDynamicPlans({container: element('generated-plans'), svg, rooms: planRooms, stairs: planStairs,
       shapes, architecture, litera: single ? item.id : litera || '', geometryResults: planGeometry,
       planTitle: single ? (currentTarget.kind === 'room' ? roomName(item) : stairTitle(item)) : '',
-      normalize: literaKey, colorFor,
+      normalize: literaKey,
       onRoomClick: room => chooseTarget('room', rooms.find(entry => entry.id === room.id)),
       onStairClick: (stair, location) => chooseTarget('stair', stairs.find(entry => entry.id === stair.id), location),
       layoutLabel: (room, geometry, shape, label, level, rotated) => labelStyle(room, geometry, shape, getDetailBoxes(level), label, rotated)});
-    element('planhint').textContent = litera && found.length && !rooms.some(belongs) && !stairs.some(belongs) ?
+    element('plan-panel').hidden = !element('generated-plans').childElementCount;
+    element('planhint').textContent = litera && records.length && !drawn.length && !stairs.some(belongs) ?
       'Для этой литеры нет контура на чертеже.' : '';
     const list = element('rooms');
-    list.replaceChildren();
-    for (const room of found) {
-      const row = document.createElement('div');
-      row.className = 'room';
-      const link = document.createElement('button');
-      link.type = 'button';
-      link.textContent = roomName(room) + (room.floor ? ' · ' + room.floor + ' этаж' : '') +
-        ' · ' + displayAmount(room.area, 'м²');
-      link.onclick = () => chooseTarget('room', room);
-      row.append(link, statusBadge(room));
-      list.append(row);
+    renderRoomList(list, 'Помещения на чертеже', drawn, 'room', room =>
+      room.plan + ' №' + room.number + ' · ' + room.floor + ' этаж · ' +
+      (room.drawingEstimated ? '≈ ' : '') + displayAmount(room.drawingArea, 'м²'),
+      room => chooseTarget('room', room));
+    renderRoomList(element('accounting-rooms'), 'Записи из базы', records, 'room', room =>
+      roomName(room) + ' · ' + displayAmount(room.area, 'м²') +
+      (room.tenants ? ' · ' + room.tenants : '') + (room.siteUnassigned ? ' · площадка не назначена' : ''),
+      room => chooseTarget('room', room));
+    const matchingStairs = stairs.filter(belongs);
+    if (matchingStairs.length && !drawn.length) {
+      list.parentElement.hidden = false;
+      list.parentElement.querySelector('summary').textContent = 'Лестницы · ' + matchingStairs.length;
     }
-    for (const stair of stairs.filter(belongs)) {
+    for (const stair of matchingStairs) {
       const row = document.createElement('div');
       row.className = 'room';
       const link = document.createElement('button');
@@ -12634,7 +12854,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   function chooseTarget(kind, item, location) {
     if (!item) return;
     currentTarget = {kind, item};
-    currentLitera = item.litera ? literaKey(item.litera) : '';
+    currentLitera = item.litera ? literaKey(item.litera) : item.accountRecord && !item.plan ? noLitera : '';
     floor = item.floor || location?.floor || floor;
     message('');
     render();

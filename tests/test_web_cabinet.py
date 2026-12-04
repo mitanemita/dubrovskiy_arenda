@@ -2,6 +2,7 @@
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
+import json
 import os
 import re
 
@@ -42,7 +43,9 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
     other = Landlord(name="Другая база", inn="2345678901", type=OrgType.ooo)
     session.add_all([owner, other])
     await session.flush()
-    premises = await directory_service.create_premises(session, landlord_id=owner.id, label="Склад")
+    premises = await directory_service.create_premises(
+        session, landlord_id=owner.id, label="Склад", litera="К3", area=Decimal("444.00"),
+    )
     tenant = await directory_service.create_tenant(session, landlord_id=owner.id, name="Арендатор",
                                                   type=OrgType.ooo, inn="3456789012")
     await session.flush()
@@ -131,7 +134,21 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         map_response = await client.get("/app/map/plan", headers=headers)
         assert map_response.status == 200
         assert map_response.headers["Cache-Control"] == "no-store"
-        assert 'id="technical-map-data"' in await map_response.text()
+        html = await map_response.text()
+        block = server.karta_service.TECHNICAL_DATA.search(html)
+        data = json.loads(html[block.end(1):block.start(2)])
+        assert any(row["litera"] == "К3" and row["tenants"] == "Арендатор" and
+                   row["area"] == "444.00" and row["rent_fact"] == "1000.00" and
+                   row["site_unassigned"] for row in data["rooms"])
+        assert "Переопределение литер" in await (await client.get("/app/map/settings", headers=headers)).text()
+        settings_update = await client.post("/app/map/settings", headers=headers, allow_redirects=False,
+                                            data=MultiDict([("action", "assign"), ("litera", "К9"),
+                                                            ("contour", "room-67"), ("contour", "stair-k3_1@1")]))
+        assert settings_update.status == 303
+        data = await server.karta_service.technical_map_data(session, owner_id)
+        assert data["overrides"]["room-67"] == "К9"
+        assert data["stairs"] == [{"contour_id": "stair-k3_1@1", "litera": "К9", "status": "tech"}]
+        assert premises.litera == "К3"
         foreign = await client.get(f"/app/finance/correct/expense/{foreign_id}", headers=headers)
         assert foreign.status == 404
         response = await client.get(f"{path}?month=2025-01", headers=headers)
@@ -217,14 +234,17 @@ async def test_technical_catalogue_initializes_once_and_preserves_existing_rooms
     entries = technical_seed.catalogue()
     assert len(entries) == 144
     _, drawn, _ = server.karta_service._technical_template()
-    assert drawn == set(entries)
+    assert set(drawn) == set(entries)
+    assert sum(room.get("drawingArea") is not None for room in drawn.values()) == 131
+    assert sum(bool(room.get("drawingEstimated")) for room in drawn.values()) == 7
     rooms = list(await db.scalars(select(Premises).where(Premises.landlord_id == owner.id)))
     assert len(rooms) == report["created"] + 2
     assert any(room.map_details.get("estimated_area") and room.area is None
                for room in rooms if room.map_details)
     assert any(room.map_contour_id and room.readiness == "tech" for room in rooms)
 
-    matched.litera = "К9"
+    await server.karta_service.update_technical_literas(db, owner.id, ["room-61"], "К9")
+    assert matched.litera == "К9"
     matched.area = Decimal("123.45")
     await db.commit()
     assert await technical_seed.import_once(db, owner.id) is None

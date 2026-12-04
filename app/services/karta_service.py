@@ -1,7 +1,7 @@
 """Карта Краснодара по явно привязанным к площадке помещениям.
 
-Без привязки к площадке существующие записи не распределяются автоматически.
-Данные об арендаторах из шаблона не используются как текущие сведения.
+Кабинет дополнительно показывает прежние записи без площадки и отмечает их отдельно.
+Сведения об арендаторах берутся из действующих договоров.
 """
 from __future__ import annotations
 
@@ -15,16 +15,18 @@ from html import escape
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import LeaseStatus
-from app.db.models import Lease, Premises, PropertySite, Tenant
+from app.db.models import Landlord, Lease, Premises, PropertySite, Tenant
 from app.karta import karta
-from app.services.settings_service import get_setting
+from app.services.directory_service import normalize_litera
+from app.services.settings_service import get_setting, set_setting
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "karta" / "Karta-krasnodar.html"
 TECHNICAL_IMPORT_KEY = "technical_map_import_v1"
+TECHNICAL_LITERA_KEY = "technical_map_literas_v1"
 TECHNICAL_TEMPLATE_PATH = TEMPLATE_PATH.with_name("technical.html")
 TECHNICAL_DATA = re.compile(r'(<script id="technical-map-data" type="application/json">).*?(</script>)', re.S)
 
@@ -43,22 +45,25 @@ def _key(litera: str | None) -> str:
     return "Г3" if s == "ГЗ" else s
 
 
-async def _krasnodar_premises(session: AsyncSession, landlord_id: int):
-    """Учитывает только помещения, которые пользователь отнёс к Краснодару."""
+async def _krasnodar_premises(session: AsyncSession, landlord_id: int, *, include_unassigned: bool = False):
+    """Краснодар и, для кабинета, прежние записи без назначенной площадки."""
     sites = (await session.execute(select(PropertySite).where(
         PropertySite.landlord_id == landlord_id
     ))).scalars().all()
     site_ids = [site.id for site in sites if site.template_key == "krasnodar"]
-    if not site_ids:
+    if not site_ids and not include_unassigned:
         return [], {}
+    site_scope = Premises.site_id.in_(site_ids)
+    if include_unassigned:
+        site_scope = or_(site_scope, Premises.site_id.is_(None))
     premises = (await session.execute(select(Premises).where(
-        Premises.landlord_id == landlord_id, Premises.site_id.in_(site_ids)
+        Premises.landlord_id == landlord_id, site_scope
     ).order_by(Premises.id))).scalars().all()
     active = (await session.execute(
         select(Premises.id, Tenant.name, Lease.rent_amount)
         .join(Lease, Lease.premises_id == Premises.id)
         .join(Tenant, Tenant.id == Lease.tenant_id)
-        .where(Premises.landlord_id == landlord_id, Premises.site_id.in_(site_ids),
+        .where(Premises.landlord_id == landlord_id, site_scope,
                Tenant.landlord_id == landlord_id, Lease.status == LeaseStatus.active)
         .order_by(Premises.id, Lease.id)
     )).all()
@@ -182,9 +187,9 @@ def _technical_template():
             raise ValueError(f"Missing geometry block: {name}")
         return json.loads(match[1])
 
-    rooms = {room["id"] for room in geometry("room-geometry")}
+    rooms = {room["id"]: room for room in geometry("room-geometry")}
     stairs = {
-        f"stair-{stair['id']}@{location['floor']}"
+        f"stair-{stair['id']}@{location['floor']}": location
         for stair in geometry("stair-geometry") for location in stair["locations"]
     }
     return html, rooms, stairs
@@ -215,14 +220,15 @@ def premises_status(room: Premises, has_lease: bool) -> str:
             "tech": "tech", "build": "build"}.get(room.readiness, "unknown")
 
 
-async def render_technical_html(session: AsyncSession, landlord_id: int) -> bytes:
-    html, room_ids, stair_ids = _technical_template()
+async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
+    _, room_ids, stair_ids = _technical_template()
     room_bindings, stair_bindings = _technical_bindings(room_ids, stair_ids)
     import_report = await get_setting(session, landlord_id, TECHNICAL_IMPORT_KEY)
     if import_report is not None:
         room_bindings = {}
-    premises, by_premises = await _krasnodar_premises(session, landlord_id)
-    data = {"rooms": [], "stairs": []}
+    premises, by_premises = await _krasnodar_premises(session, landlord_id, include_unassigned=True)
+    overrides = json.loads(await get_setting(session, landlord_id, TECHNICAL_LITERA_KEY) or "{}")
+    data = {"rooms": [], "stairs": [], "overrides": {key: value for key, value in overrides.items() if key in room_ids}}
     bound = {room.map_contour_id for room in premises if room.map_contour_id}
     for room in premises:
         leases = by_premises.get(room.id, [])
@@ -234,6 +240,9 @@ async def render_technical_html(session: AsyncSession, landlord_id: int) -> byte
             "contour_id": room.map_contour_id or (fallback if fallback not in bound else None),
             "litera": room.litera,
             "label": room.label,
+            "address": room.address,
+            "occupied": room.is_occupied or bool(leases),
+            "site_unassigned": room.site_id is None,
             "area": str(room.area) if room.area is not None and room.area > 0 else None,
             "readiness": room.readiness,
             "status": status,
@@ -242,12 +251,56 @@ async def render_technical_html(session: AsyncSession, landlord_id: int) -> byte
             "rate": str(room.asking_rate) if room.asking_rate is not None else None,
             "map_reference": room.map_details,
         })
-    # Stair assignments describe individual landings and have no corresponding rent record.
-    if premises:
-        data["stairs"] = [
-            {"contour_id": contour_id, "litera": litera.strip(), "status": "tech"}
-            for contour_id, litera in stair_bindings.items()
-        ]
+    data["stairs"] = [
+        {"contour_id": key, "litera": overrides.get(key, stair_bindings.get(key)), "status": "tech"}
+        for key in stair_ids if key in overrides or key in stair_bindings
+    ]
+    return data
+
+
+async def technical_contour_options(session: AsyncSession, landlord_id: int) -> list:
+    _, rooms, stairs = _technical_template()
+    data = await technical_map_data(session, landlord_id)
+    labels = {row["contour_id"]: row["litera"] for row in data["rooms"] + data["stairs"] if row["contour_id"]}
+    return [
+        (key, room["floor"], f'{room["plan"]} №{room["number"]}',
+         labels.get(key, data["overrides"].get(key, room["drawingLitera"])))
+        for key, room in rooms.items()
+    ] + [
+        (key, stair["floor"], stair["name"], labels.get(key)) for key, stair in stairs.items()
+    ]
+
+
+async def update_technical_literas(session: AsyncSession, landlord_id: int, contour_ids: list[str], litera: str | None) -> None:
+    _, room_ids, stair_ids = _technical_template()
+    keys = set(contour_ids)
+    if not keys or not keys <= (room_ids.keys() | stair_ids.keys()):
+        raise ValueError("Выберите помещения или лестницы из списка.")
+    litera = normalize_litera(litera)
+    await session.scalar(select(Landlord.id).where(Landlord.id == landlord_id).with_for_update())
+    data = await technical_map_data(session, landlord_id)
+    linked = {row["id"]: row["contour_id"] for row in data["rooms"] if row["contour_id"] in keys}
+    overrides = json.loads(await get_setting(session, landlord_id, TECHNICAL_LITERA_KEY) or "{}")
+    if linked:
+        premises = await session.scalars(select(Premises).where(
+            Premises.id.in_(list(linked)), Premises.landlord_id == landlord_id,
+        ).order_by(Premises.id).with_for_update())
+        for room in premises:
+            contour = linked[room.id]
+            # Save explicit bindings previously supplied via environment as well.
+            if room.map_contour_id in (None, contour):
+                room.map_contour_id = contour
+                room.litera = litera
+                keys.remove(contour)
+                overrides.pop(contour, None)
+    for contour in keys:
+        overrides[contour] = litera
+    await set_setting(session, landlord_id, TECHNICAL_LITERA_KEY, json.dumps(overrides, ensure_ascii=False))
+
+
+async def render_technical_html(session: AsyncSession, landlord_id: int) -> bytes:
+    html, _, _ = _technical_template()
+    data = await technical_map_data(session, landlord_id)
     payload = json.dumps(data, ensure_ascii=False).replace("<", r"\u003c")
     rendered, replacements = TECHNICAL_DATA.subn(lambda m: m[1] + payload + m[2], html)
     if replacements != 1:
@@ -256,7 +309,7 @@ async def render_technical_html(session: AsyncSession, landlord_id: int) -> byte
 
 
 async def unassigned_count(session: AsyncSession, landlord_id: int) -> int:
-    """Помещения без выбранной площадки не включаются ни в одну карту."""
+    """Число помещений без назначенной площадки."""
     from sqlalchemy import func
     return (await session.execute(select(func.count(Premises.id)).where(
         Premises.landlord_id == landlord_id, Premises.site_id.is_(None)
