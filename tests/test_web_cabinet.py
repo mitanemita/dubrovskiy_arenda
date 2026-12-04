@@ -397,6 +397,19 @@ async def test_repair_legacy_map_bindings_checks_all_literas(web_session):
     assert a_data["area"] == "284.60" and a_data["tenants"] == "Арендатор А"
     assert a_data["rent_fact"] == "120000.00" and a_data["fact_rate"] == "421.64" and a_data["rate"] == "400.00"
     assert lease.premises_id == a.id
+    await server.karta_service.update_litera_parameters(db, owner.id, "А", {"total_area": "300"})
+    await db.commit()
+    data = await server.karta_service.technical_map_data(db, owner.id)
+    assert data["litera_summaries"]["А"]["area"] == "284.60"
+
+    # Older linked records can lack a litera even when the map registry has one.
+    a.litera = None
+    await db.commit()
+    data = await server.karta_service.technical_map_data(db, owner.id)
+    a_data = next(row for row in data["rooms"] if row["id"] == a.id)
+    assert a_data["litera"] == "А"
+    assert data["litera_summaries"]["А"]["tenants"] == "Арендатор А"
+
     a.area = None
     await server.karta_service.update_litera_parameters(db, owner.id, "А", {"total_area": "284.60"})
     await db.commit()
@@ -480,6 +493,13 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     data = await karta_service.technical_map_data(db, owner.id)
     assert data["litera_summaries"]["К1"]["area"] is None
     assert data["litera_summaries"]["К1"]["known_area"] == "120.75"
+    aggregate.area = Decimal("160.00")
+    await karta_service.update_litera_parameters(db, owner.id, "К1", {"total_area": "200"})
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert data["litera_summaries"]["К1"]["area"] == "200"
+    assert data["litera_summaries"]["К1"]["fact_rate"] == "30.00"
+    aggregate.area = Decimal("115.00")
     await karta_service.update_litera_parameters(db, owner.id, "К1", {"total_area": "200", "asking_rate": "310"})
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
@@ -498,3 +518,38 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     technical_seed.assign_reference(first, "room-112")
     assert first.map_details["state"] == "Описание комнаты"
     assert first.area == Decimal("100.25") and first.asking_rate == Decimal("200.00")
+
+
+def test_map_reconciliation_checks_all_literas_without_splitting_aggregate_records():
+    from app.db.models import MapSpace, Premises, PropertySite
+    from app.scripts.reconcile_map import build_report
+    from app.services import karta_service
+
+    _, drawing, _ = karta_service._technical_template()
+    spaces = [
+        MapSpace(contour_id=cid, litera_key=litera, drawing=drawing[cid])
+        for cid, litera in [
+            ("room-112", "И5"), ("room-113", "И5"), ("room-114", "И5"),
+            ("room-68", "К3"), ("room-126", "А"),
+        ]
+    ]
+    rooms = [
+        Premises(id=25, site_id=1, label="Краснодар И4", litera="И4", area=Decimal("72.80")),
+        Premises(id=26, label="Краснодар И5", litera="И5", area=Decimal("16.70")),
+        Premises(id=27, site_id=1, label="К3 №2", litera="К3"),
+        Premises(id=28, site_id=2, label="К3 №2", litera="К3"),
+        Premises(id=29, label="Краснодар А", litera="А"),
+    ]
+    sites = [PropertySite(id=1, template_key="krasnodar"), PropertySite(id=2)]
+    changes = {"room-113": "И4", "room-114": "И4"}
+
+    before = build_report(spaces, rooms, sites, {})
+    assert [row["контур"] for row in before["отличия_от_чертежа_для_проверки"]] == ["room-113", "room-114"]
+    assert "room-112" not in before["привязать_контур_к_записи"]
+
+    report = build_report(spaces, rooms, sites, changes)
+    assert report["привязать_контур_к_записи"] == {"room-112": 26, "room-126": 29, "room-68": 27}
+    assert report["записи_без_однозначного_контура"] == [
+        {"запись": 25, "литера": "И4", "площадь": "72.80", "контуры_литеры": ["room-113", "room-114"]},
+    ]
+    assert spaces[1].litera_key == "И5" and rooms[1].map_contour_id is None

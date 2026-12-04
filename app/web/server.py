@@ -225,7 +225,7 @@ async def map_litera(request):
         )
         fields = f"""<section class="panel"><h2>Литера {e(current)}</h2>
 <form method="post" action="/app/map/litera"><input type="hidden" name="litera" value="{e(current)}">
-<p>Оставьте площадь пустой для расчёта по помещениям в базе.</p>
+<p>Площадь рассчитывается по помещениям в базе. Здесь можно указать площадь на случай неполных данных.</p>
 <div class="grid">{accounting_inputs}{inputs}</div><button>Сохранить параметры</button></form></section>"""
     return page("Параметры литер", f"""<div class="section-head"><h1>Параметры литер</h1>
 <a class="button secondary" href="/app/map">К карте</a></div><div class="stack"><section class="panel">
