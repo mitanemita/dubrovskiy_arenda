@@ -5,7 +5,8 @@ from aiohttp import web
 from sqlalchemy import select
 
 from app.db.enums import TaskPriority, TaskStatus
-from app.db.models import Notification, Task
+from app.db.models import Lease, Notification, Task, Tenant
+from app.services.notification_service import cabinet_notice
 from app.services import task_service
 from app.web.finance import today
 from app.web.pages import e, page
@@ -202,7 +203,7 @@ async def read_one(request):
     db = request["db"]
     row = await db.scalar(select(Notification).where(
         Notification.landlord_id == request["landlord"],
-        Notification.id == int(request.match_info["id"]), Notification.type == task_service.TASK_NOTIF_TYPE,
+        Notification.id == int(request.match_info["id"]), cabinet_notice(),
     ).with_for_update())
     if row is None:
         raise web.HTTPNotFound()
@@ -212,6 +213,12 @@ async def read_one(request):
                                                         Task.landlord_id == request["landlord"]))
         if task_id:
             target = f"/app/tasks/{task_id}"
+    if row.related_lease_id:
+        lease_id = await db.scalar(select(Lease.id).join(Tenant).where(
+            Lease.id == row.related_lease_id, Tenant.landlord_id == request["landlord"],
+        ))
+        if lease_id:
+            target = f"/app/directory/leases/{lease_id}"
     await task_service.mark_notification_read(db, row.id)
     await db.commit()
     return web.HTTPSeeOther(target)

@@ -108,3 +108,30 @@ async def test_penalty_recalculated_daily(session, env):
     # пеня одна на период, пересчитана вверх
     assert len(p2) == 1
     assert p2[0].amount > amount_day5
+
+
+async def test_lease_end_reminder_and_history_boundary(session, env):
+    from app.db.enums import LeaseStatus
+    from app.db.models import Lease, Notification, Premises
+    from app.services import directory_service, notification_service
+
+    lease = await session.scalar(select(Lease))
+    lease.end_date = date(2026, 5, 1)
+    await session.flush()
+
+    assert (await jobs.process_lease_ends(session, date(2026, 3, 31)))["lease_reminders"] == 0
+    assert (await jobs.process_lease_ends(session, date(2026, 4, 1)))["lease_reminders"] == 1
+    await session.flush()
+    assert (await jobs.process_lease_ends(session, date(2026, 4, 1)))["lease_reminders"] == 0
+    before = await session.scalar(select(Notification).where(Notification.type == notification_service.LEASE_NOTIF_TYPE))
+    assert before.related_lease_id == lease.id
+
+    await directory_service.set_lease_end(session, lease, date(2026, 5, 6))
+    await session.flush()
+    assert (await jobs.process_lease_ends(session, date(2026, 4, 6)))["lease_reminders"] == 1
+    await session.flush()
+    assert (await jobs.process_lease_ends(session, date(2026, 5, 6)))["leases_ended"] == 0
+    assert (await jobs.process_lease_ends(session, date(2026, 5, 7)))["leases_ended"] == 1
+    assert lease.status == LeaseStatus.ended
+    assert not (await session.get(Premises, lease.premises_id)).is_occupied
+    assert (await jobs.generate_period_charges(session, date(2026, 6, 1)))["rent"] == 0

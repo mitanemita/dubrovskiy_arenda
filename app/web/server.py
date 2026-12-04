@@ -11,6 +11,7 @@ from aiohttp import web
 from app.config import get_settings
 from app.db.base import async_session_factory
 from app.karta.karta import STATUS_BADGE
+from app.db.enums import LeaseStatus
 from app.services import directory_service, expense_service, karta_service, report_service, task_service
 from app.web import directory as directory_forms, finance as finance_forms, payments, settings, tasks
 from app.web.auth import Auth, CapacityExceeded, COOKIE, Submissions, SESSION_TTL
@@ -101,9 +102,21 @@ async def directory(request):
     if occupancy in {"free", "occupied"}:
         premises = [x for x in premises if bool(occupants.get(x.id) or x.is_occupied) == (occupancy == "occupied")]
     tenant_names = {x.id: x.name for x in tenants}
+    current_day = finance_forms.today()
+    current_leases, archived_leases = [], []
+    for lease in leases:
+        labels = [tenant_names.get(lease.tenant_id)]
+        if lease.end_date:
+            labels.append(f"Окончание {lease.end_date:%d.%m.%Y}")
+        row = (lease.id, lease.contract_no, " · ".join(label for label in labels if label), "")
+        if lease.status == LeaseStatus.ended or (lease.end_date and lease.end_date < current_day):
+            archived_leases.append(row)
+        else:
+            current_leases.append(row)
     sections = [
         ("Арендаторы", "tenants", [(x.id, x.name, x.inn, "") for x in tenants]),
-        ("Договоры", "leases", [(x.id, x.contract_no, tenant_names.get(x.tenant_id), "") for x in leases]),
+        ("Действующие договоры", "leases", current_leases),
+        ("История договоров", "lease-history", archived_leases),
         ("Помещения", "premises", [
             (x.id, premises_names[x.id], ", ".join(sorted(occupants.get(x.id, []), key=alphabetical)),
              karta_service.premises_status(x, bool(occupants.get(x.id))))
@@ -124,7 +137,8 @@ async def directory(request):
 
     blocks = []
     for title, kind, rows in sections:
-        items = "".join(card(f"/app/directory/{kind}/{item_id}", f"{kind}-{item_id}", label, detail, status)
+        path_kind = "leases" if kind == "lease-history" else kind
+        items = "".join(card(f"/app/directory/{path_kind}/{item_id}", f"{kind}-{item_id}", label, detail, status)
                         for item_id, label, detail, status in sorted(rows, key=lambda row: alphabetical(row[1])))
         filters = ""
         if kind == "premises":
@@ -133,8 +147,8 @@ async def directory(request):
                 for key, name in (("all", "Все"), ("free", "Свободные"), ("occupied", "Занятые"))
             ) + '</nav>'
         count = len(rows)
-        add = card(f"/app/directory/{kind}/new", f"{kind}-new", "Добавить")
-        opened = " open" if kind == "premises" or count < 10 else ""
+        add = "" if kind == "lease-history" else card(f"/app/directory/{kind}/new", f"{kind}-new", "Добавить")
+        opened = " open" if kind == "premises" or (count < 10 and kind != "lease-history") else ""
         blocks.append(f'<details class="panel" id="directory-section-{kind}"{opened}>'
                       f'<summary>{title} · {count}</summary>{filters}{add}'
                       f'{items or "<p>Записей пока нет.</p>"}</details>')

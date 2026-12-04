@@ -50,7 +50,8 @@ async def charges_for(db, lease_id, period, *, lock=False):
 def can_pay(lease, period, day):
     start = lease.start_date or lease.contract_date
     return (lease.status == LeaseStatus.active and start <= day
-            and billing_service.period_start(start) <= period and (not lease.end_date or lease.end_date >= period))
+            and billing_service.period_start(start) <= period
+            and (not lease.end_date or lease.end_date >= max(period, day)))
 
 
 def debt_total(charges, kind=None):
@@ -164,7 +165,7 @@ async def contract(request):
     for charge in charges:
         debt = max(charge.amount - charge.paid_amount, Decimal(0))
         pay = (f'<button name="operation" value="charge.{charge.id}">Записать оплату</button>'
-               if active and debt else "")
+               if debt else "")
         rows += f"""<tr><td data-label="Вид">{CHARGE_LABELS[charge.type]}</td>
 <td data-label="Начислено, ₽">{charge.amount}</td><td data-label="Оплачено, ₽">{charge.paid_amount}</td>
 <td data-label="Остаток, ₽">{debt}</td><td data-label="Действия" class="charge-actions"><a href="/app/finance/correct/charge/{charge.id}">Корректировка</a>
@@ -182,7 +183,8 @@ async def contract(request):
 {payment_form(request, action, period, rent_button, expected=rent, description="К оплате за аренду")}
 {payment_form(request, action, period, electricity)}
 {payment_form(request, action, period, arbitrary)}</div></section>"""
-    return page("Договор", f"""<div class="section-head"><div><h1>{e(tenant)}</h1><p>Договор № {e(lease.contract_no)}</p></div>
+    end_note = f" · Окончание {lease.end_date:%d.%m.%Y}" if lease.end_date else ""
+    return page("Договор", f"""<div class="section-head"><div><h1>{e(tenant)}</h1><p>Договор № {e(lease.contract_no)}{end_note}</p></div>
 {month_form}</div><div class="stack" data-contract-content><section class="panel"><h2>Начисления</h2><div class="table-wrap report-table">
 <table><thead><tr><th>Вид</th><th>Начислено, ₽</th><th>Оплачено, ₽</th><th>Остаток, ₽</th><th>Действия</th>
 </tr></thead><tbody>{rows}</tbody></table></div></section>{choices}</div>""", signed_in=True)
@@ -219,7 +221,8 @@ async def record(request):
     try:
         period = selected_month(data.get("month"))
         lease, _ = await lease_for(request, lock=True)
-        if not can_pay(lease, period, today()):
+        existing_charge = re.fullmatch(r"charge\.[0-9]{1,10}", operation) is not None
+        if not existing_charge and not can_pay(lease, period, today()):
             raise ValueError("Договор не действует в выбранном месяце.")
         if not request["take_submission"](str(data.get("submission", ""))):
             raise ValueError("Форма уже отправлена или устарела. Обновите страницу договора.")

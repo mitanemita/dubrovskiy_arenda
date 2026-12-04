@@ -107,15 +107,19 @@ document.addEventListener('submit', async event => {
     const form = event.target;
     if (!form.matches('[data-inline]')) return;
     const region = form.closest('[data-inline-region]');
-    if (!region || form.method !== 'post') return;
+    const submitter = event.submitter;
+    const method = submitter?.getAttribute('formmethod') || form.getAttribute('method');
+    if (!region || method?.toLowerCase() !== 'post') return;
+    // A control named "action" shadows the form.action property.
+    const action = submitter?.getAttribute('formaction') || form.getAttribute('action') || location.href;
     event.preventDefault();
     if (form.dataset.busy || (form.dataset.confirm && !window.confirm(form.dataset.confirm))) return;
     form.dataset.busy = 'true';
     const details = [...region.querySelectorAll('details[id]')].map(detail => [detail.id, detail.open]);
     const filter = region.querySelector('[data-filter]')?.value || '';
     try {
-        const body = new URLSearchParams(new FormData(form, event.submitter || undefined));
-        const response = await fetch(form.action, {method: 'POST', body});
+        const body = new URLSearchParams(new FormData(form, submitter || undefined));
+        const response = await fetch(new URL(action, document.baseURI), {method: 'POST', body});
         let html = new DOMParser().parseFromString(await response.text(), 'text/html');
         if (!response.ok) {
             const error = html.querySelector('main [role="alert"], main h1')?.textContent ||
