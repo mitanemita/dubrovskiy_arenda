@@ -70,8 +70,7 @@ def build_report(spaces, rooms, sites, changes):
                 if karta._key(name) != litera or len(entries) != 1:
                     continue
                 if len(ids) != 1:
-                    original = technical_seed.original_contour_for_expanded_litera(room, ids)
-                    possible = [original] if original else []
+                    continue
             if len(possible) == 1 and possible[0] not in occupied:
                 candidates[possible[0]].append(room.id)
 
@@ -84,12 +83,6 @@ def build_report(spaces, rooms, sites, changes):
             if karta._key(contours[cid].litera_key) != karta._key(litera)
         },
         "привязать_контур_к_записи": bindings,
-        "отличия_от_чертежа_для_проверки": [
-            {"контур": cid, "чертёж": space.drawing.get("drawingLitera"),
-             "реестр": assignments[cid], "запись": occupied[cid].id if cid in occupied else None}
-            for cid, space in contours.items()
-            if assignments[cid] != karta._key(space.drawing.get("drawingLitera"))
-        ],
         "связанные_с_расхождением": [
             {"запись": room.id, "литера_записи": room.litera, "контур": cid, "реестр": assignments.get(cid)}
             for cid, room in sorted(occupied.items())
@@ -129,14 +122,11 @@ async def reconcile(changes, expected):
         report["текущая_сводка_по_литерам"] = {
             litera: {
                 "площадь": row["area"], "известная_часть_площади": row["known_area"],
-                "площадь_записи_без_контура": row.get("legacy_area"),
-                "площадь_включает_чертёж": row["area_uses_drawing"],
+
                 "есть_действующая_аренда": bool(row["tenants"]),
-                "ставка_на_всю_литеру": row.get("rent_per_total_area"),
+
                 "фактическая_ставка_по_договорам": row["fact_rate"], "предполагаемая_ставка": row["rate"],
-                "фактическая_ставка_по_части_площади": row["fact_rate_partial"],
-                "фактическая_ставка_учитывает_чертёж": row["fact_rate_uses_drawing"],
-                "площадь_для_расчёта_ставки": row.get("fact_rate_area"),
+
                 "разные_предполагаемые_ставки": row["rate_varies"],
             }
             for litera, row in current["litera_summaries"].items()

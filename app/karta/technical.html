@@ -97,1381 +97,870 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
 </section></div>
 </main><!-- Кабинет заменяет содержимое блока при каждом запросе карты. -->
 <script id="technical-map-data" type="application/json">{"rooms":[],"stairs":[]}</script>
-<script id="plan-descriptions" type="application/json">{
-  "К6": {
-    "state": "Нормальное",
-    "comm": "Свет",
-    "purpose": "Производство",
-    "doors": "Стандартные",
-    "look": "Нормальный"
-  },
-  "К5": {
-    "state": "Нормальное",
-    "comm": "Вода, туалет, свет",
-    "purpose": "Производство",
-    "doors": "Стандартные",
-    "look": "Нормальный"
-  },
-  "Ж3": {
-    "state": "Плохое",
-    "comm": "Нет",
-    "purpose": "Свободное",
-    "doors": "Стандартные",
-    "look": "Плохой"
-  },
-  "П": {
-    "state": "Хорошее",
-    "comm": "Вытяжка, вода, туалет, свет, холодильник",
-    "purpose": "Холодильник / офис / склад",
-    "doors": "Стандартные",
-    "look": "Хороший"
-  },
-  "Е7": {
-    "state": "Нормальное",
-    "comm": "Вода, туалет, свет",
-    "purpose": "Офисы",
-    "doors": "Стандартные",
-    "look": "Нормальный"
-  },
-  "Е6": {
-    "state": "Среднее",
-    "comm": "Вода, туалет, свет",
-    "purpose": "Офис",
-    "doors": "Стандартные",
-    "look": "Средний"
-  },
-  "Д": {
-    "state": "Хорошее",
-    "comm": "Вода, туалет, свет",
-    "purpose": "Склад / производство",
-    "doors": "Ворота",
-    "look": "Хороший"
-  },
-  "М": {
-    "state": "Плохое",
-    "comm": "Нет",
-    "purpose": "Склад",
-    "doors": "Двустворчатая",
-    "look": "Плохой"
-  },
-  "Г3": {
-    "state": "Хорошее",
-    "comm": "Свет",
-    "purpose": "Производство / склад",
-    "doors": "Ворота, распашные",
-    "look": "Хороший"
-  },
-  "К2": {
-    "state": "Плохое",
-    "comm": "Нет",
-    "purpose": "Склад",
-    "doors": "Двустворчатая",
-    "look": "Плохой"
-  },
-  "К1": {
-    "state": "Хорошее",
-    "comm": "Вытяжка, вода, туалет, свет, холодильник",
-    "purpose": "Холодильник",
-    "doors": "Откатная дверь",
-    "look": "Хороший"
-  },
-  "К4": {
-    "state": "Плохое",
-    "comm": "Туалет, свет",
-    "purpose": "Производство / склад",
-    "doors": "Стандартные",
-    "look": "Плохой"
-  },
-  "К3": {
-    "state": "Плохое",
-    "comm": "Свет",
-    "purpose": "Производство или склад",
-    "doors": "Распашные",
-    "look": "Плохой"
-  },
-  "Л": {
-    "state": "Нормальное",
-    "comm": "Вода, туалет, свет",
-    "purpose": "Производство, склад",
-    "doors": "Стандартные",
-    "look": "Плохой"
-  },
-  "Ж2": {
-    "state": "Плохое",
-    "comm": "Вода, свет",
-    "purpose": "Производство / склад",
-    "doors": "Распашные",
-    "look": "Плохой"
-  },
-  "Е4": {
-    "state": "Плохое",
-    "comm": "Вода, туалет, свет",
-    "purpose": "Производство / склад",
-    "doors": "Стандартные",
-    "look": "Плохой"
-  },
-  "Е3": {
-    "state": "Хорошее",
-    "comm": "Туалет, вода, свет",
-    "purpose": "Производство",
-    "doors": "Стандартные",
-    "look": "Хороший"
-  },
-  "Е2": {
-    "state": "Среднее",
-    "comm": "Туалет, свет, вода",
-    "purpose": "Производственное",
-    "doors": "Стандартные двери и окна",
-    "look": "Хороший"
-  },
-  "Е1": {
-    "state": "Помещения 1, 3 — плохое; 2 — хорошее",
-    "comm": "Вода, свет, туалет",
-    "purpose": "Служебное (жилые помещения)",
-    "doors": "Стандартные",
-    "look": "Хороший"
-  },
-  "И1": {
-    "state": "Нормальное",
-    "comm": "Свет",
-    "purpose": "Производственно-холодильное",
-    "doors": "Стандартные",
-    "look": "Нормальный"
-  },
-  "И2": {
-    "state": "Хорошее",
-    "comm": "Свет",
-    "purpose": "Офис",
-    "doors": "Стандартные",
-    "look": "Хороший"
-  },
-  "И7": {
-    "state": "Среднее",
-    "comm": "Холодильник, свет",
-    "purpose": "Холодильник",
-    "doors": "Стандартные",
-    "look": "Плохой"
-  },
-  "И5": {
-    "state": "Нормальное",
-    "comm": "Кондиционер",
-    "purpose": "Офис",
-    "doors": "Стандартные",
-    "look": "Нормальный"
-  },
-  "И4": {
-    "state": "Плохое",
-    "comm": "Нет",
-    "purpose": "Склад",
-    "doors": "Распашные",
-    "look": "Плохой"
-  },
-  "И3": {
-    "state": "Среднее",
-    "comm": "Свет",
-    "purpose": "Офис",
-    "doors": "Стандартные",
-    "look": "Нормальный"
-  },
-  "О2": {
-    "state": "Среднее",
-    "comm": "Свет",
-    "purpose": "Холодильно-производственное",
-    "doors": "Стандартные",
-    "look": "Средний"
-  },
-  "О1": {
-    "state": "Плохое",
-    "comm": "Свет",
-    "purpose": "Склад / производство",
-    "doors": "Ворота с дверью",
-    "look": "Плохой"
-  },
-  "А": {
-    "state": "Плохое",
-    "comm": "Свет",
-    "purpose": "Производство / склад",
-    "doors": "Ангарные, распашные",
-    "look": "Плохой"
-  },
-  "Н1": {
-    "state": "Плохое",
-    "comm": "Свет",
-    "purpose": "Производство / склад",
-    "doors": "Двустворчатые, стандартные",
-    "look": "Плохой"
-  },
-  "Н2": {
-    "state": "Хорошее",
-    "comm": "Вытяжка, вода, туалет, свет",
-    "purpose": "Склад / производство",
-    "doors": "Ворота",
-    "look": "Хороший"
-  },
-  "Р1": {
-    "state": "Хорошее",
-    "comm": "Свет",
-    "purpose": "Офис",
-    "doors": "Стандартные",
-    "look": "Хороший"
-  },
-  "Р2": {
-    "state": "Плохое",
-    "comm": "Холодильник (требуется ремонт)",
-    "purpose": "Склад / холодильник",
-    "doors": "Распашные",
-    "look": "Плохой"
-  }
-}</script>
 <script id="room-geometry" type="application/json">[
   {
     "id": "room-1",
     "plan": "К6",
     "floor": 2,
-    "number": 1,
-    "drawingLitera": "К6",
-    "drawingArea": "112.7"
+    "number": 1
   },
   {
     "id": "room-2",
     "plan": "К6",
     "floor": 2,
-    "number": 2,
-    "drawingLitera": "К6",
-    "drawingArea": "9"
+    "number": 2
   },
   {
     "id": "room-3",
     "plan": "К6",
     "floor": 2,
-    "number": 3,
-    "drawingLitera": "К6",
-    "drawingArea": "22.8"
+    "number": 3
   },
   {
     "id": "room-4",
     "plan": "К6",
     "floor": 2,
-    "number": 4,
-    "drawingLitera": "К6",
-    "drawingArea": "6.4"
+    "number": 4
   },
   {
     "id": "room-5",
     "plan": "К6",
     "floor": 2,
-    "number": 5,
-    "drawingLitera": "К6",
-    "drawingArea": "16.3"
+    "number": 5
   },
   {
     "id": "room-6",
     "plan": "К5",
     "floor": 2,
-    "number": 1,
-    "drawingLitera": "К5",
-    "drawingArea": "29.6"
+    "number": 1
   },
   {
     "id": "room-7",
     "plan": "К5",
     "floor": 2,
-    "number": 2,
-    "drawingLitera": "К5",
-    "drawingArea": "20.8"
+    "number": 2
   },
   {
     "id": "room-8",
     "plan": "К5",
     "floor": 2,
-    "number": 3,
-    "drawingLitera": "К5",
-    "drawingArea": "46"
+    "number": 3
   },
   {
     "id": "room-9",
     "plan": "К5",
     "floor": 2,
-    "number": 4,
-    "drawingLitera": "К5",
-    "drawingArea": "5.8"
+    "number": 4
   },
   {
     "id": "room-10",
     "plan": "К5",
     "floor": 2,
-    "number": 5,
-    "drawingLitera": "К5",
-    "drawingArea": "5.8"
+    "number": 5
   },
   {
     "id": "room-11",
     "plan": "К5",
     "floor": 2,
-    "number": 6,
-    "drawingLitera": "К5",
-    "drawingArea": "12.4"
+    "number": 6
   },
   {
     "id": "room-12",
     "plan": "К5",
     "floor": 2,
-    "number": 7,
-    "drawingLitera": "К5",
-    "drawingArea": "21.7"
+    "number": 7
   },
   {
     "id": "room-13",
     "plan": "К5",
     "floor": 2,
-    "number": 8,
-    "drawingLitera": "К5",
-    "drawingArea": "21.4"
+    "number": 8
   },
   {
     "id": "room-14",
     "plan": "Ж3",
     "floor": 2,
-    "number": 1,
-    "drawingLitera": "Ж3",
-    "drawingArea": "35.2"
+    "number": 1
   },
   {
     "id": "room-15",
     "plan": "Ж3",
     "floor": 2,
-    "number": 2,
-    "drawingLitera": "Ж3",
-    "drawingArea": "44"
+    "number": 2
   },
   {
     "id": "room-16",
     "plan": "Ж3",
     "floor": 2,
-    "number": 3,
-    "drawingLitera": "Ж3",
-    "drawingArea": "11.5"
+    "number": 3
   },
   {
     "id": "room-17",
     "plan": "Ж3",
     "floor": 2,
-    "number": 4,
-    "drawingLitera": "Ж3",
-    "drawingArea": "5.3"
+    "number": 4
   },
   {
     "id": "room-18",
     "plan": "Ж3",
     "floor": 2,
-    "number": 5,
-    "drawingLitera": "Ж3",
-    "drawingArea": "1.1"
+    "number": 5
   },
   {
     "id": "room-19",
     "plan": "Ж3",
     "floor": 2,
-    "number": 6,
-    "drawingLitera": "Ж3",
-    "drawingArea": "1.1"
+    "number": 6
   },
   {
     "id": "room-20",
     "plan": "Ж3",
     "floor": 2,
-    "number": 7,
-    "drawingLitera": "Ж3",
-    "drawingArea": "16.3"
+    "number": 7
   },
   {
     "id": "room-21",
     "plan": "Ж3",
     "floor": 2,
-    "number": 8,
-    "drawingLitera": "Ж3",
-    "drawingArea": "2.6"
+    "number": 8
   },
   {
     "id": "room-22",
     "plan": "Ж3",
     "floor": 2,
-    "number": 9,
-    "drawingLitera": "Ж3",
-    "drawingArea": "16.3"
+    "number": 9
   },
   {
     "id": "room-23",
     "plan": "Ж3",
     "floor": 2,
-    "number": 10,
-    "drawingLitera": "Ж3",
-    "drawingArea": "2.8"
+    "number": 10
   },
   {
     "id": "room-24",
     "plan": "П",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "П",
-    "drawingArea": "61.8"
+    "number": 1
   },
   {
     "id": "room-25",
     "plan": "П",
     "floor": 2,
-    "number": 2,
-    "drawingLitera": "П",
-    "drawingArea": "61.8"
+    "number": 2
   },
   {
     "id": "room-26",
     "plan": "П",
     "floor": 2,
-    "number": 3,
-    "drawingLitera": "П",
-    "drawingArea": "6.7"
+    "number": 3
   },
   {
     "id": "room-29",
     "plan": "Е7",
     "floor": 2,
-    "number": 1,
-    "drawingLitera": "Е7",
-    "drawingArea": "7.2"
+    "number": 1
   },
   {
     "id": "room-30",
     "plan": "Е7",
     "floor": 2,
-    "number": 2,
-    "drawingLitera": "Е7",
-    "drawingArea": "5.6"
+    "number": 2
   },
   {
     "id": "room-31",
     "plan": "Е7",
     "floor": 2,
-    "number": 3,
-    "drawingLitera": "Е7",
-    "drawingArea": "10.6"
+    "number": 3
   },
   {
     "id": "room-32",
     "plan": "Е7",
     "floor": 2,
-    "number": 4,
-    "drawingLitera": "Е7",
-    "drawingArea": "34.2"
+    "number": 4
   },
   {
     "id": "room-33",
     "plan": "Е7",
     "floor": 2,
-    "number": 5,
-    "drawingLitera": "Е7",
-    "drawingArea": "3.9"
+    "number": 5
   },
   {
     "id": "room-34",
     "plan": "Е7",
     "floor": 2,
-    "number": 6,
-    "drawingLitera": "Е7",
-    "drawingArea": "16.7"
+    "number": 6
   },
   {
     "id": "room-35",
     "plan": "Е7",
     "floor": 2,
-    "number": 7,
-    "drawingLitera": "Е7",
-    "drawingArea": "8.2"
+    "number": 7
   },
   {
     "id": "room-36",
     "plan": "Е7",
     "floor": 2,
-    "number": 8,
-    "drawingLitera": "Е7",
-    "drawingArea": "10.4"
+    "number": 8
   },
   {
     "id": "room-37",
     "plan": "Е7",
     "floor": 2,
-    "number": 9,
-    "drawingLitera": "Е7",
-    "drawingArea": "20.8"
+    "number": 9
   },
   {
     "id": "room-38",
     "plan": "Е7",
     "floor": 2,
-    "number": 10,
-    "drawingLitera": "Е7",
-    "drawingArea": "2"
+    "number": 10
   },
   {
     "id": "room-39",
     "plan": "Е7",
     "floor": 2,
-    "number": 11,
-    "drawingLitera": "Е7",
-    "drawingArea": "2"
+    "number": 11
   },
   {
     "id": "room-40",
     "plan": "Е6",
     "floor": 2,
-    "number": 1,
-    "drawingLitera": "Е6",
-    "drawingArea": "35"
+    "number": 1
   },
   {
     "id": "room-41",
     "plan": "Е6",
     "floor": 2,
-    "number": 2,
-    "drawingLitera": "Е6",
-    "drawingArea": "2"
+    "number": 2
   },
   {
     "id": "room-42",
     "plan": "Д",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Д",
-    "drawingArea": "84"
+    "number": 1
   },
   {
     "id": "room-43",
     "plan": "Д",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "Д",
-    "drawingArea": "32.3"
+    "number": 2
   },
   {
     "id": "room-44",
     "plan": "Д",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "Д",
-    "drawingArea": "5.8"
+    "number": 3
   },
   {
     "id": "room-45",
     "plan": "Д",
     "floor": 1,
-    "number": 4,
-    "drawingLitera": "Д",
-    "drawingArea": "8.5"
+    "number": 4
   },
   {
     "id": "room-46",
     "plan": "Д",
     "floor": 1,
-    "number": 5,
-    "drawingLitera": "Д",
-    "drawingArea": "15.9"
+    "number": 5
   },
   {
     "id": "room-47",
     "plan": "Д",
     "floor": 1,
-    "number": 6,
-    "drawingLitera": "Д",
-    "drawingArea": "8.2"
+    "number": 6
   },
   {
     "id": "room-48",
     "plan": "Д",
     "floor": 1,
-    "number": 7,
-    "drawingLitera": "Д",
-    "drawingArea": "6.8"
+    "number": 7
   },
   {
     "id": "room-49",
     "plan": "Д",
     "floor": 1,
-    "number": 8,
-    "drawingLitera": "Д",
-    "drawingArea": "1.7"
+    "number": 8
   },
   {
     "id": "room-50",
     "plan": "Д",
     "floor": 1,
-    "number": 9,
-    "drawingLitera": "Д",
-    "drawingArea": "3.9"
+    "number": 9
   },
   {
     "id": "room-51",
     "plan": "Д",
     "floor": 2,
-    "number": 10,
-    "drawingLitera": "Д",
-    "drawingArea": "11"
+    "number": 10
   },
   {
     "id": "room-52",
     "plan": "Д",
     "floor": 2,
-    "number": 11,
-    "drawingLitera": "Д",
-    "drawingArea": "22.6"
+    "number": 11
   },
   {
     "id": "room-53",
     "plan": "М",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "М",
-    "drawingArea": "16.4"
+    "number": 1
   },
   {
     "id": "room-54",
     "plan": "М",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "М",
-    "drawingArea": "6.8"
+    "number": 2
   },
   {
     "id": "room-55",
     "plan": "М",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "М",
-    "drawingArea": "37.1"
+    "number": 3
   },
   {
     "id": "room-56",
     "plan": "Г3",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Г3",
-    "drawingArea": "80"
+    "number": 1
   },
   {
     "id": "room-57",
     "plan": "Г3",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "Г3",
-    "drawingArea": "8.6"
+    "number": 2
   },
   {
     "id": "room-58",
     "plan": "К2",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "К2",
-    "drawingArea": "16.6"
+    "number": 1
   },
   {
     "id": "room-59",
     "plan": "К2",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "К2",
-    "drawingArea": "46.3"
+    "number": 2
   },
   {
     "id": "room-60",
     "plan": "К1",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "К1",
-    "drawingArea": "228.6"
+    "number": 1
   },
   {
     "id": "room-61",
     "plan": "К1",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "К1",
-    "drawingArea": "20.1"
+    "number": 2
   },
   {
     "id": "room-62",
     "plan": "К4",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "К4",
-    "drawingArea": "29.1"
+    "number": 1
   },
   {
     "id": "room-63",
     "plan": "К4",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "К4",
-    "drawingArea": "66.1"
+    "number": 2
   },
   {
     "id": "room-64",
     "plan": "К4",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "К4",
-    "drawingArea": "8"
+    "number": 3
   },
   {
     "id": "room-65",
     "plan": "К4",
     "floor": 1,
-    "number": 4,
-    "drawingLitera": "К4",
-    "drawingArea": "45.6"
+    "number": 4
   },
   {
     "id": "room-66",
     "plan": "К4",
     "floor": 1,
-    "number": 5,
-    "drawingLitera": "К4",
-    "drawingArea": "1.4"
+    "number": 5
   },
   {
     "id": "room-67",
     "plan": "К3",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "К3",
-    "drawingArea": "57"
+    "number": 1
   },
   {
     "id": "room-68",
     "plan": "К3",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "К3",
-    "drawingArea": "36"
+    "number": 2
   },
   {
     "id": "room-69",
     "plan": "К3",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "К3",
-    "drawingArea": "16.3"
+    "number": 3
   },
   {
     "id": "room-70",
     "plan": "К3",
     "floor": 1,
-    "number": 4,
-    "drawingLitera": "К3",
-    "drawingArea": "43.6"
+    "number": 4
   },
   {
     "id": "room-71",
     "plan": "К3",
     "floor": 1,
-    "number": 5,
-    "drawingLitera": "К3",
-    "drawingArea": "6"
+    "number": 5
   },
   {
     "id": "room-72",
     "plan": "Л",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Л",
-    "drawingArea": "29.52"
+    "number": 1
   },
   {
     "id": "room-73",
     "plan": "Л",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "Л",
-    "drawingArea": "16.8"
+    "number": 2
   },
   {
     "id": "room-74",
     "plan": "Л",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "Л",
-    "drawingArea": "24.96"
+    "number": 3
   },
   {
     "id": "room-75",
     "plan": "Л",
     "floor": 1,
-    "number": 4,
-    "drawingLitera": "Л",
-    "drawingArea": "8.84"
+    "number": 4
   },
   {
     "id": "room-76",
     "plan": "Л",
     "floor": 1,
-    "number": 5,
-    "drawingLitera": "Л",
-    "drawingArea": "6.46"
+    "number": 5
   },
   {
     "id": "room-77",
     "plan": "Л",
     "floor": 1,
-    "number": 6,
-    "drawingLitera": "Л",
-    "drawingArea": "6.12"
+    "number": 6
   },
   {
     "id": "room-78",
     "plan": "Л",
     "floor": 1,
-    "number": 7,
-    "drawingLitera": "Л",
-    "drawingArea": "61.4"
+    "number": 7
   },
   {
     "id": "room-79",
     "plan": "Ж2",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Ж2",
-    "drawingArea": "139"
+    "number": 1
   },
   {
     "id": "room-80",
     "plan": "Ж2",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "Ж2",
-    "drawingArea": "15.7"
+    "number": 2
   },
   {
     "id": "room-81",
     "plan": "Ж2",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "Ж2",
-    "drawingArea": "23.7"
+    "number": 3
   },
   {
     "id": "room-82",
     "plan": "Ж2",
     "floor": 1,
-    "number": 4,
-    "drawingLitera": "Ж2",
-    "drawingArea": "6"
+    "number": 4
   },
   {
     "id": "room-83",
     "plan": "Ж2",
     "floor": 1,
-    "number": 5,
-    "drawingLitera": "Ж2",
-    "drawingArea": "22.2"
+    "number": 5
   },
   {
     "id": "room-84",
     "plan": "Ж2",
     "floor": 1,
-    "number": 6,
-    "drawingLitera": "Ж2",
-    "drawingArea": "7.7"
+    "number": 6
   },
   {
     "id": "room-85",
     "plan": "Е4",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Е4",
-    "drawingArea": "39.2"
+    "number": 1
   },
   {
     "id": "room-86",
     "plan": "Е4",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "Е4",
-    "drawingArea": "1"
+    "number": 2
   },
   {
     "id": "room-87",
     "plan": "Е4",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "Е4",
-    "drawingArea": "12.8"
+    "number": 3
   },
   {
     "id": "room-88",
     "plan": "Е4",
     "floor": 1,
-    "number": 4,
-    "drawingLitera": "Е4",
-    "drawingArea": "11.58"
+    "number": 4
   },
   {
     "id": "room-89",
     "plan": "Е4",
     "floor": 1,
-    "number": 5,
-    "drawingLitera": "Е4",
-    "drawingArea": "3.54"
+    "number": 5
   },
   {
     "id": "room-90",
     "plan": "Е4",
     "floor": 1,
-    "number": 6,
-    "drawingLitera": "Е4",
-    "drawingArea": "3.2"
+    "number": 6
   },
   {
     "id": "room-91",
     "plan": "Е3",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Е3",
-    "drawingArea": "6.1"
+    "number": 1
   },
   {
     "id": "room-92",
     "plan": "Е3",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "Е3",
-    "drawingArea": "9.3"
+    "number": 2
   },
   {
     "id": "room-93",
     "plan": "Е3",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "Е3",
-    "drawingArea": "16.7"
+    "number": 3
   },
   {
     "id": "room-94",
     "plan": "Е3",
     "floor": 1,
-    "number": 4,
-    "drawingLitera": "Е3",
-    "drawingArea": "8.7"
+    "number": 4
   },
   {
     "id": "room-95",
     "plan": "Е3",
     "floor": 1,
-    "number": 5,
-    "drawingLitera": "Е3",
-    "drawingArea": "0.9"
+    "number": 5
   },
   {
     "id": "room-96",
     "plan": "Е3",
     "floor": 1,
-    "number": 6,
-    "drawingLitera": "Е3",
-    "drawingArea": "11.3"
+    "number": 6
   },
   {
     "id": "room-97",
     "plan": "Е2",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Е2",
-    "drawingArea": "7.3"
+    "number": 1
   },
   {
     "id": "room-98",
     "plan": "Е2",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "Е2",
-    "drawingArea": "25.1"
+    "number": 2
   },
   {
     "id": "room-99",
     "plan": "Е2",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "Е2",
-    "drawingArea": "6"
+    "number": 3
   },
   {
     "id": "room-100",
     "plan": "Е2",
     "floor": 1,
-    "number": 4,
-    "drawingLitera": "Е2",
-    "drawingArea": "1.6"
+    "number": 4
   },
   {
     "id": "room-101",
     "plan": "Е1",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Е1",
-    "unmatchedSourceArea": "4.6"
+    "number": 1
   },
   {
     "id": "room-102",
     "plan": "Е1",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "Е1",
-    "unmatchedSourceArea": "15.2"
+    "number": 2
   },
   {
     "id": "room-103",
     "plan": "Е1",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "Е1",
-    "unmatchedSourceArea": "8.1"
+    "number": 3
   },
   {
     "id": "room-104",
     "plan": "И1",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "И1",
-    "drawingArea": "10"
+    "number": 1
   },
   {
     "id": "room-105",
     "plan": "И1",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "И1",
-    "drawingArea": "21.9"
+    "number": 2
   },
   {
     "id": "room-106",
     "plan": "И1",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "И1",
-    "drawingArea": "50.6"
+    "number": 3
   },
   {
     "id": "room-107",
     "plan": "И1",
     "floor": 1,
-    "number": 4,
-    "drawingLitera": "И1",
-    "drawingArea": "5"
+    "number": 4
   },
   {
     "id": "room-108",
     "plan": "И1",
     "floor": 1,
-    "number": 5,
-    "drawingLitera": "И1",
-    "drawingArea": "3.1"
+    "number": 5
   },
   {
     "id": "room-109",
     "plan": "И2",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "И2",
-    "drawingArea": "24.8"
+    "number": 1
   },
   {
     "id": "room-110",
     "plan": "И7",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "И7",
-    "drawingArea": "63"
+    "number": 1
   },
   {
     "id": "room-111",
     "plan": "И7",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "И7",
-    "drawingArea": "82.5"
+    "number": 2
   },
   {
     "id": "room-112",
     "plan": "И5",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "И5",
-    "drawingArea": "16.7"
+    "number": 1
   },
   {
     "id": "room-113",
     "plan": "И4",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "И4",
-    "drawingArea": "22.2"
+    "number": 1
   },
   {
     "id": "room-114",
     "plan": "И4",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "И4",
-    "drawingArea": "50.6"
+    "number": 2
   },
   {
     "id": "room-115",
     "plan": "И3",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "И3",
-    "drawingArea": "19.8"
+    "number": 1
   },
   {
     "id": "room-116",
     "plan": "И6",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "И6",
-    "drawingArea": "12",
-    "drawingEstimated": true
+    "number": 1
   },
   {
     "id": "room-117",
     "plan": "И6",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "И6",
-    "drawingArea": "30",
-    "drawingEstimated": true
+    "number": 2
   },
   {
     "id": "room-118",
     "plan": "И6",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "И6",
-    "drawingArea": "12",
-    "drawingEstimated": true
+    "number": 3
   },
   {
     "id": "room-119",
     "plan": "И6",
     "floor": 1,
-    "number": 4,
-    "drawingLitera": "И6",
-    "drawingArea": "8",
-    "drawingEstimated": true
+    "number": 4
   },
   {
     "id": "room-120",
     "plan": "И8",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "И8",
-    "drawingArea": "50",
-    "drawingEstimated": true
+    "number": 1
   },
   {
     "id": "room-121",
     "plan": "И8",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "И8",
-    "drawingArea": "10",
-    "drawingEstimated": true
+    "number": 2
   },
   {
     "id": "room-122",
     "plan": "О2",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "О2",
-    "drawingArea": "70.1"
+    "number": 1
   },
   {
     "id": "room-123",
     "plan": "О2",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "О2",
-    "drawingArea": "27.5"
+    "number": 2
   },
   {
     "id": "room-124",
     "plan": "О1",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "О1",
-    "drawingArea": "71.7"
+    "number": 1
   },
   {
     "id": "room-125",
     "plan": "О1",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "О1",
-    "drawingArea": "13.3"
+    "number": 2
   },
   {
     "id": "room-126",
     "plan": "А",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "А",
-    "drawingArea": "284.6"
+    "number": 1
   },
   {
     "id": "room-127",
     "plan": "Н1",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Н1",
-    "drawingArea": "120"
+    "number": 1
   },
   {
     "id": "room-128",
     "plan": "Н2",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Н2",
-    "drawingArea": "97"
+    "number": 1
   },
   {
     "id": "room-129",
     "plan": "Н2",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "Н2",
-    "drawingArea": "50"
+    "number": 2
   },
   {
     "id": "room-130",
     "plan": "Н2",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "Н2",
-    "drawingArea": "3"
+    "number": 3
   },
   {
     "id": "room-131",
     "plan": "Р1",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Р1",
-    "drawingArea": "26.8"
+    "number": 1
   },
   {
     "id": "room-132",
     "plan": "Р2",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Р2",
-    "drawingArea": "5.8"
+    "number": 1
   },
   {
     "id": "room-133",
     "plan": "Р2",
     "floor": 1,
-    "number": 2,
-    "drawingLitera": "Р2",
-    "drawingArea": "24.1"
+    "number": 2
   },
   {
     "id": "room-134",
     "plan": "Р2",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "Р2",
-    "drawingArea": "17.4"
+    "number": 3
   },
   {
     "id": "room-135",
     "plan": "T2",
     "floor": 1,
-    "number": 14,
-    "drawingLitera": null,
-    "drawingArea": "1.21"
+    "number": 14
   },
   {
     "id": "room-136",
     "plan": "Ж1",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Ж1"
+    "number": 1
   },
   {
     "id": "room-137",
     "plan": "З",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "З"
+    "number": 1
   },
   {
     "id": "room-138",
     "plan": "Е8",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": "Е8"
+    "number": 1
   },
   {
     "id": "room-139",
     "plan": "T1",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": null
+    "number": 1
   },
   {
     "id": "room-140",
     "plan": "T3",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": null
+    "number": 1
   },
   {
     "id": "room-141",
     "plan": "T4",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": null
+    "number": 1
   },
   {
     "id": "room-142",
     "plan": "T6",
     "floor": 1,
-    "number": 1,
-    "drawingLitera": null
+    "number": 1
   },
   {
     "id": "room-143",
     "plan": "Е1",
     "floor": 1,
-    "number": 4,
-    "drawingLitera": "Е1"
+    "number": 4
   },
   {
     "id": "room-144",
     "plan": "Е1",
     "floor": 1,
-    "number": 5,
-    "drawingLitera": "Е1"
+    "number": 5
   },
   {
     "id": "room-145",
     "plan": "Е1",
     "floor": 1,
-    "number": 6,
-    "drawingLitera": "Е1"
+    "number": 6
   },
   {
     "id": "room-146",
     "plan": "К1",
     "floor": 1,
-    "number": 3,
-    "drawingLitera": "К1",
-    "drawingArea": "12.1",
-    "drawingEstimated": true
+    "number": 3
   }
 ]</script><script id="stair-geometry" type="application/json">[
   {
@@ -12354,7 +11843,6 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     ready: 'Готово к сдаче', notready: 'Не готово к сдаче',
     closed: 'Не сдаётся', tech: 'Техническое', build: 'Стройка',
   };
-  const descriptions = JSON.parse(element('plan-descriptions').textContent);
   let accountingRooms = [];
   let literaProfiles = {};
   let literaSummaries = {};
@@ -12372,7 +11860,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const litera = typeof data.litera === 'string' ? data.litera.trim() : '';
     return {...item, label: data.label, area: data.area, readiness: data.readiness, literaRecord: data.litera_record,
       tenants: data.tenants, rent_fact: data.rent_fact, factRate: data.fact_rate,
-      fact_rate_uses_drawing: data.fact_rate_uses_drawing, rate: data.rate,
+      rate: data.rate,
       address: data.address, occupied: data.occupied,
       mapReference: data.map_reference,
       siteUnassigned: data.site_unassigned === true, accountRecord: data.id != null,
@@ -12390,7 +11878,6 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     }
     const contours = new Map(geometry.map(room => [room.id, room]));
     const roomData = new Map();
-    const groups = new Map();
     accountingRooms = data.rooms.map(record => {
       const room = contours.get(record.contour_id);
       const entry = withAssignments(room || {id: 'db-' + record.id}, record);
@@ -12398,24 +11885,13 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
         if (roomData.has(room.id)) throw Error('Несколько помещений привязаны к одному контуру');
         roomData.set(room.id, entry);
       }
-      if (entry.litera) {
-        const key = literaKey(entry.litera);
-        const group = groups.get(key) || {name: entry.litera, statuses: new Set()};
-        group.statuses.add(entry.status);
-        groups.set(key, group);
-      }
       return entry;
     });
     const stairData = new Map(data.stairs.map(record => [record.contour_id, record]));
     const overrides = data.overrides || {};
     rooms = geometry.map(room => {
       if (roomData.has(room.id)) return roomData.get(room.id);
-      // A building-level entry can group and colour the drawing as a whole,
-      // but does not identify a particular room or supply its individual area.
-      const litera = Object.hasOwn(overrides, room.id) ? overrides[room.id] : room.drawingLitera;
-      const group = litera && groups.get(literaKey(litera));
-      const status = group?.statuses.size === 1 ? [...group.statuses][0] : 'unknown';
-      return withAssignments(room, {litera: group?.name || litera, status});
+      return withAssignments(room, {litera: overrides[room.id]});
     });
     const landings = stored ? stored.filter(entry => entry.location) :
       JSON.parse(element('stair-geometry').textContent).flatMap(stair => stair.locations.map(location => ({
@@ -12725,16 +12201,11 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     if (!room.plan) return room.label || 'Помещение';
     const duplicate = room.litera && rooms.some(other => other.id !== room.id && other.floor === room.floor &&
       other.number === room.number && literaKey(other.litera) === literaKey(room.litera));
-    return 'Помещение №' + room.number + (duplicate ? ' (' + room.plan + ' по чертежу)' : '');
+    return 'Помещение №' + room.number + (duplicate ? ' (' + room.plan + ')' : '');
   }
 
   function roomArea(room) {
-    if (room.area != null) return ['Площадь по БД', displayAmount(room.area, 'м²')];
-    if (room.drawingArea != null) {
-      return [room.drawingEstimated ? 'Оценочная площадь по чертежу' : 'Площадь по чертежу',
-        displayAmount(room.drawingArea, 'м²')];
-    }
-    return ['Площадь по БД', unknown];
+    return ['Площадь', displayAmount(room.area, 'м²')];
   }
 
   function statusBadge(item) {
@@ -12756,9 +12227,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   }
 
   function rentDetails(item) {
-    let factRate = item.factRate == null && item.rent_fact != null ?
-      'Нет площади для расчёта' : displayAmount(item.factRate, '₽/м²');
-    if (item.fact_rate_uses_drawing) factRate += ' · включает площадь по чертежу';
+    const factRate = displayAmount(item.factRate, '₽/м²');
     return [
       ['Арендатор', item.tenants || unknown],
       ['Фактическая арендная плата', displayAmount(item.rent_fact, '₽/мес.')],
@@ -12797,8 +12266,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
           item.occupied ? 'Занято, действующего договора нет' : unknown],
       ] : []),
     );
-    const defaults = descriptions[item.plan] || {};
-    rows.push(...literaFields.filter(([field]) => item.mapReference?.[field] && item.mapReference[field] !== defaults[field])
+    rows.push(...literaFields.filter(([field]) => item.mapReference?.[field])
       .map(([field, label]) => [label + ' помещения', item.mapReference[field]]));
     const list = document.createElement('dl');
     list.className = 'details';
@@ -12823,22 +12291,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     container.replaceChildren();
     if (!litera) return;
     const line = document.createElement('p');
-    line.textContent = summary?.known_area != null ?
-      'Сумма известных площадей помещений: ' + displayAmount(summary.known_area, 'м²') :
-      'Общая площадь литеры: ' + displayAmount(summary?.area, 'м²');
-    if (summary?.area_uses_drawing) line.textContent += ' · включает площади по чертежу';
+    line.textContent = 'Общая площадь: ' + displayAmount(summary?.area, 'м²');
     container.append(line);
-    if (summary?.legacy_area != null) {
-      const legacy = document.createElement('p');
-      legacy.textContent = 'Площадь записи БД без контура: ' + displayAmount(summary.legacy_area, 'м²');
-      container.append(legacy);
-    }
-    if (summary?.inventory_area != null) {
-      const inventory = document.createElement('p');
-      inventory.textContent = 'По составу помещений: ' + displayAmount(summary.inventory_area, 'м²');
-      if (summary.inventory_area_uses_drawing) inventory.textContent += ' · включает площади по чертежу';
-      container.append(inventory);
-    }
   }
 
   function renderRoomList(container, title, entries, buttonText, showRent = false) {
@@ -12880,19 +12334,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     rent.hidden = !summary || !(summary.tenants || summary.rate != null || summary.rate_varies);
     if (!rent.hidden) {
       const rows = rentDetails({...summary, factRate: summary.fact_rate});
-      if (summary.fact_rate_partial) rows[2][1] += ' · по помещениям с указанной площадью';
       if (summary.rate_varies) rows[3][1] = 'Разные ставки';
-      if (summary.rate_partial) rows[3][1] += ' · указана не для всех помещений';
-      if (summary.rent_per_total_area != null) {
-        const value = displayAmount(summary.rent_per_total_area, '₽/м²');
-        const source = summary.area_uses_drawing ? ' · включает площадь по чертежу' : '';
-        rows[2][0] = 'Ставка по арендованным помещениям';
-        rows.splice(2, 0, ['Фактическая ставка по всей литере', value + source]);
-      }
-      if (summary.fact_rate_area != null) {
-        const position = summary.rent_per_total_area != null ? 4 : 3;
-        rows.splice(position, 0, ['Площадь для ставки по аренде', displayAmount(summary.fact_rate_area, 'м²')]);
-      }
       renderDetailRows(rent.querySelector('dl'), rows);
     }
   }
@@ -12961,9 +12403,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       'Для этой литеры нет контура на карте.' : '';
     const list = element('rooms');
     renderRoomList(list, 'Помещения на карте', drawn, room => {
-      const [label, area] = roomArea(room);
-      const source = area === unknown ? '' : ' (' + label.toLowerCase() + ')';
-      return roomName(room) + ' · ' + room.floor + ' этаж · ' + area + source;
+      return roomName(room) + ' · ' + room.floor + ' этаж · ' + displayAmount(room.area, 'м²');
     });
     renderRoomList(element('accounting-rooms'), 'Записи БД без контура', records.filter(room => !room.plan), room =>
       roomName(room) + ' · ' + displayAmount(room.area, 'м²') +
