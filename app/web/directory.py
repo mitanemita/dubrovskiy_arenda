@@ -12,7 +12,7 @@ from app.db.models import Lease, Meter, Premises, PropertySite, Tenant
 from app.services import directory_service as service
 from app.services import technical_seed
 from app.web.finance import form_error
-from app.web.pages import e, page
+from app.web.pages import alphabetical, e, page
 from app.web.payments import amount
 
 TITLES = {"premises": "Помещение", "tenants": "Арендатор", "leases": "Договор", "meters": "Счётчик",
@@ -36,7 +36,7 @@ def value(data, key):
 def select_field(name, title, choices, current="", *, required=True):
     options = "".join(
         f'<option value="{e(key)}" {"selected" if str(key) == str(current) else ""}>{e(label)}</option>'
-        for key, label in choices.items()
+        for key, label in sorted(choices.items(), key=lambda item: (item[0] != "", alphabetical(item[1])))
     )
     return f'<label>{e(title)}<select name="{e(name)}" {"required" if required else ""}>{options}</select></label>'
 
@@ -117,15 +117,17 @@ async def edit(request):
         else:
             fields_html += text_fields({"serial_no": "Серийный номер", "label": "Название (необязательно)", "coefficient": "Коэффициент"},
                                        {key: getattr(obj, key, "") for key in ("serial_no", "label", "coefficient")}, required=())
+    action = f"/app/directory/{kind}/{record_id or 'new'}"
     delete = ""
     if record_id:
-        delete = """<section class="panel"><details><summary>Удаление записи</summary>
+        delete = f"""<section class="panel"><details><summary>Удаление записи</summary>
 <p>Связанные записи могут быть удалены вместе с этой записью. Действие необратимо.</p>
-<form method="post"><label>Введите УДАЛИТЬ<input name="confirmation" required autocomplete="off"></label>
+<form method="post" action="{action}" data-inline><label>Введите УДАЛИТЬ<input name="confirmation" required autocomplete="off"></label>
 <button name="action" value="delete">Подтвердить удаление</button></form></details></section>"""
     title = TITLES[kind]
     return page(title, f"""<div class="section-head"><h1>{title}</h1><a href="/app/directory">Справочники</a></div>
-<div class="stack"><section class="panel"><form method="post"><div class="grid">{fields_html}</div>
+<div class="stack" data-directory-content><section class="panel">
+<form method="post" action="{action}" data-inline><div class="grid">{fields_html}</div>
 <button>Сохранить</button></form></section>{delete}</div>""", signed_in=True)
 
 

@@ -1,7 +1,15 @@
 """HTML для рабочего кабинета."""
+import re
 from html import escape
 
 from aiohttp import web
+
+
+def alphabetical(value):
+    """Case-insensitive order with room numbers sorted naturally."""
+    text = str(value or "").casefold().replace("ё", "е")
+    return tuple(int(part) if index % 2 else part
+                 for index, part in enumerate(re.split(r"([0-9]+)", text)))
 
 
 def e(value) -> str:

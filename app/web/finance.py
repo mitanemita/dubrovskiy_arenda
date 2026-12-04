@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.db.enums import ExpenseCategory
 from app.db.models import Meter, Premises, StandaloneReceipt
 from app.services import billing_service, directory_service, expense_service, reading_service
-from app.web.pages import e, page
+from app.web.pages import alphabetical, e, page
 
 EXPENSES = {
     ExpenseCategory.server: "Серверная", ExpenseCategory.electricity: "Электричество",
@@ -26,7 +26,7 @@ def today():
 
 
 def expense_form(period):
-    options = "".join(f'<option value="{category.value}">{label}</option>' for category, label in EXPENSES.items())
+    options = "".join(f'<option value="{category.value}">{label}</option>' for category, label in sorted(EXPENSES.items(), key=lambda item: alphabetical(item[1])))
     return f"""<form method="post" action="/app/finance/expense">
 <div class="grid"><label>Категория<select name="category">{options}</select></label>
 <label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
@@ -37,7 +37,7 @@ def expense_form(period):
 def reading_form(period, meters):
     options = "".join(
         f'<option value="{meter.id}">{e(label)} · {e(meter.label or meter.serial_no or "Счётчик")}</option>'
-        for meter, label in meters
+        for meter, label in sorted(meters, key=lambda row: (alphabetical(row[1]), alphabetical(row[0].label or row[0].serial_no)))
     )
     if not options:
         return '<p>Добавьте счётчик, чтобы вносить показания.</p>'

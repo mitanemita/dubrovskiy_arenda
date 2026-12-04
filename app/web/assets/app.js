@@ -50,7 +50,13 @@ function applyFilter(input) {
     const region = input.closest('[data-inline-region]') || input.closest('[data-filter-scope]');
     const needle = input.value.toLocaleLowerCase().trim();
     for (const row of region.querySelectorAll('[data-search-item]')) {
-        row.hidden = !row.textContent.toLocaleLowerCase().includes(needle);
+        const summary = row.querySelector(':scope > details > summary');
+        const text = summary && row.classList.contains('directory-item') ? summary.textContent : row.textContent;
+        row.hidden = !text.toLocaleLowerCase().includes(needle);
+        if (needle && !row.hidden) {
+            const section = row.closest('details.panel');
+            if (section) section.open = true;
+        }
     }
 }
 
@@ -65,14 +71,16 @@ document.querySelectorAll('[data-inline-region]').forEach(refreshSelection);
 
 document.addEventListener('toggle', async event => {
     const detail = event.target;
-    if (!(detail instanceof HTMLDetailsElement) || !detail.open || !detail.dataset.paymentPanel) return;
+    if (!(detail instanceof HTMLDetailsElement) || !detail.open) return;
+    const url = detail.dataset.paymentPanel || detail.dataset.directoryPanel;
+    if (!url) return;
     const target = detail.querySelector('[data-panel-target]');
     if (!target || target.dataset.loaded) return;
     target.dataset.loaded = 'loading';
     try {
-        const response = await fetch(detail.dataset.paymentPanel);
+        const response = await fetch(url);
         const html = new DOMParser().parseFromString(await response.text(), 'text/html');
-        const panel = html.querySelector('[data-contract-content]');
+        const panel = html.querySelector(detail.dataset.directoryPanel ? '[data-directory-content]' : '[data-contract-content]');
         if (!response.ok || !panel) throw new Error('Не удалось открыть карточку.');
         target.replaceChildren(panel);
         target.dataset.loaded = 'true';
@@ -90,7 +98,7 @@ document.addEventListener('submit', async event => {
     event.preventDefault();
     if (form.dataset.busy || (form.dataset.confirm && !window.confirm(form.dataset.confirm))) return;
     form.dataset.busy = 'true';
-    const details = [...region.querySelectorAll('details[open][id]')].map(detail => detail.id);
+    const details = [...region.querySelectorAll('details[id]')].map(detail => [detail.id, detail.open]);
     const filter = region.querySelector('[data-filter]')?.value || '';
     try {
         const body = new URLSearchParams(new FormData(form, event.submitter || undefined));
@@ -106,16 +114,16 @@ document.addEventListener('submit', async event => {
             return;
         }
         let fresh = html.getElementById(region.id);
-        if (!fresh && region.id === 'payment-workspace') {
+        if ((!fresh && region.id === 'payment-workspace') || (region.id === 'directory-workspace' && location.search)) {
             const current = await fetch(location.href);
             html = new DOMParser().parseFromString(await current.text(), 'text/html');
             fresh = html.getElementById(region.id);
         }
         if (!fresh) throw new Error('Данные сохранены. Обновите страницу для просмотра.');
         region.replaceWith(fresh);
-        for (const id of details) {
+        for (const [id, open] of details) {
             const expanded = fresh.querySelector('#' + CSS.escape(id));
-            if (expanded) expanded.open = true;
+            if (expanded) expanded.open = open;
         }
         const search = fresh.querySelector('[data-filter]');
         if (search && filter) {

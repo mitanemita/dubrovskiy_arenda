@@ -52,7 +52,9 @@ async def test_bot_is_only_for_private_sign_in(allow_only_111, monkeypatch):
     issue = AsyncMock(return_value="dr_personal-test-key")
     monkeypatch.setattr(runner, "async_session_factory", factory)
     monkeypatch.setattr(runner, "issue_key", issue)
-    answer = AsyncMock()
+    record_messages = AsyncMock()
+    monkeypatch.setattr(runner, "record_messages", record_messages)
+    answer = AsyncMock(return_value=SimpleNamespace(message_id=2))
     monkeypatch.setattr(Message, "answer", answer)
 
     def update(text, employee_id=111, chat_type="private"):
@@ -77,6 +79,7 @@ async def test_bot_is_only_for_private_sign_in(allow_only_111, monkeypatch):
         await dispatcher.feed_update(bot, update("/webkey"))
         issue.assert_awaited_once_with(session, 111)
         session.commit.assert_awaited_once()
-        assert auth.user(signed_in) is None
+        assert auth.user(signed_in) == 111
+        record_messages.assert_awaited_once_with(session, "dr_personal-test-key", 111, 1, 2)
         answer.assert_awaited_once()
         assert "dr_personal-test-key" in answer.await_args.args[0]

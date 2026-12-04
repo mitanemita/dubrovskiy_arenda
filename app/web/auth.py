@@ -15,11 +15,17 @@ class Auth:
     def __init__(self):
         self.sessions: dict[str, tuple[int, float]] = {}
 
-    def open_session(self, employee_id: int) -> str:
+    def ensure_capacity(self, employee_id: int) -> None:
         now = monotonic()
-        self.sessions = {key: value for key, value in self.sessions.items() if value[1] > now}
-        if len(self.sessions) >= 512:
+        active_others = sum(owner != employee_id and expires > now for owner, expires in self.sessions.values())
+        if active_others >= 512:
             raise CapacityExceeded("Слишком много активных сеансов.")
+
+    def open_session(self, employee_id: int) -> str:
+        self.ensure_capacity(employee_id)
+        now = monotonic()
+        self.sessions = {key: value for key, value in self.sessions.items()
+                         if value[1] > now and value[0] != employee_id}
         session = token_urlsafe(32)
         self.sessions[session] = (employee_id, now + SESSION_TTL)
         return session

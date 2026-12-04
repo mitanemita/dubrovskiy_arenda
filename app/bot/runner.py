@@ -7,8 +7,10 @@ from urllib.parse import urlsplit
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandStart
 from aiogram.types import BotCommand, ErrorEvent, Message
+from aiogram.methods import DeleteMessage
 from sqlalchemy import select
 
 from app.bot import karta_web
@@ -21,7 +23,7 @@ from app.services.karta_link import base_url
 from app.utils.logger import logger
 from app.version import version_line
 from app.web.auth import Auth
-from app.web.keys import issue_key
+from app.web.keys import issue_key, record_messages
 from app.web.server import mount
 
 def build_bot() -> Bot:
@@ -49,13 +51,13 @@ def build_dispatcher(auth: Auth | None) -> Dispatcher:
         async with key_lock:
             async with async_session_factory() as session:
                 key = await issue_key(session, employee_id)
-                await message.answer(
+                issued = await message.answer(
                     f"Личный ключ для входа в кабинет: <code>{key}</code>\n"
-                    "Скопируйте его в поле «Ключ доступа». Предыдущий ключ и сеансы будут отключены. "
-                    "Храните ключ в секрете."
+                    "Скопируйте его в поле «Ключ доступа». Ключ действует для одного входа. "
+                    "При новом входе предыдущий сеанс этого аккаунта завершится."
                 )
+                await record_messages(session, key, message.chat.id, message.message_id, issued.message_id)
                 await session.commit()
-            auth.revoke(employee_id)
 
     @router.message(CommandStart())
     async def start_help(message: Message) -> None:
@@ -97,8 +99,18 @@ async def run() -> None:
                     async def operator_id(session, employee_id):
                         return await session.scalar(select(User.id).where(User.tg_id == employee_id))
 
+                    async def cleanup_key_messages(chat_id, *message_ids):
+                        async def remove(message_id):
+                            try:
+                                await bot(DeleteMessage(chat_id=chat_id, message_id=message_id), request_timeout=5)
+                            except TelegramAPIError:
+                                logger.info("Telegram не удалил сообщение выдачи веб-ключа.")
+
+                        await asyncio.gather(*(remove(message_id) for message_id in message_ids if message_id))
+
                     mount(web_app, auth, public_url, is_allowed=is_allowed, landlord_id=landlord_id,
-                          operator_id=operator_id, is_admin=is_admin, key_url=f"https://t.me/{username}" if username else "")
+                          operator_id=operator_id, is_admin=is_admin, key_url=f"https://t.me/{username}" if username else "",
+                          cleanup_key_messages=cleanup_key_messages)
                     web_runner = await karta_web.start(web_app)
                     if web_runner is None:
                         auth = None
