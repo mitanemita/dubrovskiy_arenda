@@ -394,7 +394,7 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
     else:
         assignments = {**stair_bindings, **json.loads(await get_setting(session, landlord_id, TECHNICAL_LITERA_KEY) or "{}")}
     data = {"rooms": [], "stairs": [], "overrides": {key: name for key, name in assignments.items() if key in room_ids},
-            "litera_profiles": {key: {"name": value.name, "parameters": value.parameters} for key, value in literas.items()}}
+            "litera_profiles": {key: {"name": value.name, "parameters": dict(value.parameters)} for key, value in literas.items()}}
     if spaces:
         data["geometry"] = [space.drawing for space in spaces]
     contour_literas = {key: assignments.get(key, room["drawingLitera"]) for key, room in room_ids.items()}
@@ -440,15 +440,16 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
     for key, candidates in legacy_profiles.items():
         if len(candidates) != 1:
             continue
-        profile = data["litera_profiles"].get(key)
+        source = candidates[0]
+        profile = data["litera_profiles"].setdefault(key, {"name": source.litera, "parameters": {}})
         original = defaults.get(key, {})
-        if profile is None or profile["parameters"] == original:
-            source = candidates[0]
-            parameters = {field: value for field, value in source.map_details.items() if field in LITERA_FIELDS and value}
-            data["litera_profiles"][key] = {
-                "name": profile["name"] if profile else source.litera,
-                "parameters": {**(profile["parameters"] if profile else {}), **parameters},
-            }
+        parameters = profile["parameters"]
+        for field, value in source.map_details.items():
+            if field in LITERA_FIELDS and value and (field not in parameters or parameters[field] == original.get(field)):
+                parameters[field] = value
+    for key, profile in data["litera_profiles"].items():
+        if state := defaults.get(key, {}).get("state"):
+            profile["parameters"].setdefault("state", state)
     data["litera_summaries"] = _technical_litera_summaries(data["rooms"], contour_literas, by_premises, data["litera_profiles"])
     data["stairs"] = [
         {"contour_id": key, "litera": assignments[key], "status": "tech"}
