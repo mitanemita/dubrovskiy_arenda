@@ -171,6 +171,7 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
             "state":"Новый ремонт", "note":"Проверено", "total_area":"350.50", "asking_rate":"0",
         }
         assert data["litera_summaries"]["К9"]["area"] == "350.50"
+        assert data["litera_summaries"]["К9"]["inventory_area"] == "57"
         assert data["litera_summaries"]["К9"]["rate"] == "0"
         litera_response = await client.get("/app/map/litera?litera=К3", headers=headers)
         assert litera_response.status == 200
@@ -479,8 +480,8 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     data = await karta_service.technical_map_data(db, owner.id)
     assert data["litera_profiles"]["К1"]["parameters"] == {"state": "Ремонт всего здания", "comm": "Вода"}
     assert data["litera_summaries"]["К1"] == {
-        "area": None, "known_area": "120.75", "tenants": tenant.name,
-        "rent_fact": "3000.00", "fact_rate": "29.93", "fact_rate_partial": False,
+        "area": "132.85", "known_area": None, "area_uses_drawing": True, "tenants": tenant.name,
+        "rent_fact": "3000.00", "fact_rate": "29.93", "fact_rate_partial": False, "fact_rate_uses_drawing": False,
         "rate": "200.00", "rate_varies": False, "rate_partial": True,
     }
     rooms = {row["id"]: row for row in data["rooms"]}
@@ -494,8 +495,9 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
     assert data["litera_summaries"]["К1"]["rent_fact"] == "4000.00"
-    assert data["litera_summaries"]["К1"]["fact_rate"] == "29.93"
-    assert data["litera_summaries"]["К1"]["fact_rate_partial"]
+    assert data["litera_summaries"]["К1"]["fact_rate"] == "35.60"
+    assert not data["litera_summaries"]["К1"]["fact_rate_partial"]
+    assert data["litera_summaries"]["К1"]["fact_rate_uses_drawing"]
 
     aggregate = Premises(landlord_id=owner.id, label="Краснодар К1", litera="К1",
                          area=Decimal("160.00"), asking_rate=Decimal("250.00"), map_details={"state": "Старое описание"})
@@ -510,8 +512,9 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
     assert data["litera_summaries"]["К1"] == {
-        "area": "160.00", "known_area": None, "tenants": tenant.name,
-        "rent_fact": "4800.00", "fact_rate": "30.00", "fact_rate_partial": False,
+        "area": "160.00", "known_area": None, "area_uses_drawing": False, "tenants": tenant.name,
+        "inventory_area": "132.85", "inventory_area_uses_drawing": True,
+        "rent_fact": "4800.00", "fact_rate": "30.00", "fact_rate_partial": False, "fact_rate_uses_drawing": False,
         "rate": "250.00", "rate_varies": False, "rate_partial": False,
     }
     assert next(row for row in data["rooms"] if row["id"] == aggregate.id)["litera_record"]
@@ -527,7 +530,7 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
     assert data["litera_summaries"]["К1"]["area"] is None
-    assert data["litera_summaries"]["К1"]["known_area"] == "120.75"
+    assert data["litera_summaries"]["К1"]["known_area"] == "132.85"
     aggregate.area = Decimal("160.00")
     await karta_service.update_litera_parameters(db, owner.id, "К1", {"total_area": "200"})
     await db.commit()
@@ -553,6 +556,53 @@ async def test_map_litera_totals_and_rent_are_independent_of_room_selection(web_
     technical_seed.assign_reference(first, "room-112")
     assert first.map_details["state"] == "Описание комнаты"
     assert first.area == Decimal("100.25") and first.asking_rate == Decimal("200.00")
+
+
+async def test_moving_a_room_recalculates_both_literas_and_uses_drawing_area_if_needed(web_session):
+    from app.db.models import Premises
+    from app.services import karta_service
+
+    db = web_session
+    owner = Landlord(name="Расчёт карты", inn="9234567890", type=OrgType.ooo)
+    db.add(owner)
+    await db.flush()
+    tenant = await directory_service.create_tenant(
+        db, landlord_id=owner.id, name="Арендатор", type=OrgType.ooo, inn="9254567890",
+    )
+    moved = Premises(landlord_id=owner.id, label="И4 №1", litera="И4", map_contour_id="room-113",
+                     asking_rate=Decimal("250"))
+    other = Premises(landlord_id=owner.id, label="И5 №1", litera="И5", map_contour_id="room-112",
+                     area=Decimal("16.70"), asking_rate=Decimal("650"))
+    db.add_all([moved, other])
+    await db.flush()
+    for room, rent in [(moved, "3000"), (other, "16700")]:
+        await directory_service.create_lease(
+            db, tenant_id=tenant.id, premises_id=room.id, contract_no=room.label,
+            contract_date=date(2025, 1, 1), rent_amount=Decimal(rent),
+        )
+    await karta_service.initialize_map_registry(db, owner.id)
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert data["litera_summaries"]["И4"]["area"] == "72.8"
+    assert data["litera_summaries"]["И4"]["fact_rate"] == "135.14"
+    assert data["litera_summaries"]["И5"]["fact_rate"] == "1000.00"
+
+    await karta_service.update_technical_literas(db, owner.id, ["room-113"], "И5")
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    old = data["litera_summaries"]["И4"]
+    new = data["litera_summaries"]["И5"]
+    assert old["area"] == "50.6" and old["fact_rate"] is None
+    assert new["area"] == "38.90" and new["fact_rate"] == "506.43"
+    assert new["area_uses_drawing"] and new["fact_rate_uses_drawing"] and new["rate_varies"]
+    assert moved.area is None
+
+    moved.area = Decimal("25.00")
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    new = data["litera_summaries"]["И5"]
+    assert new["area"] == "41.70" and new["fact_rate"] == "472.42"
+    assert not new["area_uses_drawing"] and not new["fact_rate_uses_drawing"]
 
 
 def test_map_reconciliation_checks_all_literas_without_splitting_aggregate_records():

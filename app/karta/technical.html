@@ -12369,7 +12369,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   function withAssignments(item, data = {}, fallbackStatus = 'unknown') {
     const litera = typeof data.litera === 'string' ? data.litera.trim() : '';
     return {...item, label: data.label, area: data.area, readiness: data.readiness, literaRecord: data.litera_record,
-      tenants: data.tenants, rent_fact: data.rent_fact, factRate: data.fact_rate, rate: data.rate,
+      tenants: data.tenants, rent_fact: data.rent_fact, factRate: data.fact_rate,
+      fact_rate_uses_drawing: data.fact_rate_uses_drawing, rate: data.rate,
       address: data.address, occupied: data.occupied,
       mapReference: data.map_reference,
       siteUnassigned: data.site_unassigned === true, accountRecord: data.id != null,
@@ -12750,11 +12751,13 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   }
 
   function rentDetails(item) {
+    let factRate = item.factRate == null && item.rent_fact != null ?
+      'Нет площади для расчёта' : displayAmount(item.factRate, '₽/м²');
+    if (item.fact_rate_uses_drawing) factRate += ' · включает площадь по чертежу';
     return [
       ['Арендатор', item.tenants || unknown],
       ['Фактическая арендная плата', displayAmount(item.rent_fact, '₽/мес.')],
-      ['Фактическая ставка', item.factRate == null && item.rent_fact != null ?
-        'Нет площади для расчёта' : displayAmount(item.factRate, '₽/м²')],
+      ['Фактическая ставка', factRate],
       ['Предполагаемая ставка', displayAmount(item.rate, '₽/м²')],
     ];
   }
@@ -12817,8 +12820,15 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const line = document.createElement('p');
     line.textContent = summary?.known_area != null ?
       'Сумма известных площадей помещений: ' + displayAmount(summary.known_area, 'м²') :
-      'Общая площадь литеры по БД: ' + displayAmount(summary?.area, 'м²');
+      'Общая площадь литеры: ' + displayAmount(summary?.area, 'м²');
+    if (summary?.area_uses_drawing) line.textContent += ' · включает площади по чертежу';
     container.append(line);
+    if (summary?.inventory_area != null) {
+      const inventory = document.createElement('p');
+      inventory.textContent = 'По составу помещений: ' + displayAmount(summary.inventory_area, 'м²');
+      if (summary.inventory_area_uses_drawing) inventory.textContent += ' · включает площади по чертежу';
+      container.append(inventory);
+    }
   }
 
   function renderRoomList(container, title, entries, buttonText, showRent = false) {
