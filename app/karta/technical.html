@@ -12335,7 +12335,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     rent.hidden = !summary || !(summary.tenants || summary.rate != null || summary.rate_varies);
     if (!rent.hidden) {
       const rows = rentDetails({...summary, factRate: summary.fact_rate});
-      if (summary.rate_varies) rows[3][1] = 'Разные ставки';
+      if (summary.rate_varies) rows[3][1] += ' (разные)';
       renderDetailRows(rent.querySelector('dl'), rows);
     }
   }
