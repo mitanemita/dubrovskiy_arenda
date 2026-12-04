@@ -446,13 +446,16 @@ async def update_premises_field(
     elif field == "area":
         if not value:
             premises.area = None
+            premises.area_estimated = False
         else:
             try:
                 area = Decimal(value.replace(",", "."))
             except Exception as exc:  # noqa: BLE001
                 raise ValueError("Площадь должна быть числом.") from exc
-            if area <= 0:
+            if not area.is_finite() or area <= 0:
                 raise ValueError("Площадь должна быть больше нуля.")
+            if area != premises.area:
+                premises.area_estimated = False
             premises.area = area
     return premises
 

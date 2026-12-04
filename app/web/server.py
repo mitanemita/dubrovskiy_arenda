@@ -127,7 +127,8 @@ async def directory(request):
     ]
 
     def card(path, key, title, detail="", status=""):
-        badge = f'<span class="status-chip">{e(STATUS_BADGE[status])}</span>' if status else ""
+        status_label = "Занято" if status == "occupied" else STATUS_BADGE.get(status)
+        badge = f'<span class="status-chip">{e(status_label)}</span>' if status else ""
         metadata = f'<span class="metadata">{e(detail)}</span>' if detail else ""
         style = f' data-room-status="{status}"' if status else ""
         return (f'<article class="list-item directory-item" data-search-item{style}>'
@@ -200,6 +201,12 @@ async def map_save_settings(request):
     return web.HTTPSeeOther("/app/map")
 
 
+def _map_amount(value, unit, estimated=False):
+    if value is None:
+        return "Не указана"
+    return f"{'≈ ' if estimated else ''}{value.replace('.', ',')} {unit}"
+
+
 async def map_litera(request):
     data = await karta_service.technical_map_data(request["db"], request["landlord"])
     profiles = data["litera_profiles"]
@@ -225,7 +232,7 @@ async def map_litera(request):
         if room:
             shown.add(room["id"])
         if room and room["area"] is not None:
-            label += f" · {room['area'].replace('.', ',')} м²"
+            label += " · " + _map_amount(room["area"], "м²", room.get("area_estimated"))
         if not room:
             label += " (без записи БД)"
         members[key].append(label)
@@ -233,18 +240,15 @@ async def map_litera(request):
         if row["litera"] and row["id"] not in shown:
             key = karta_service._key(row["litera"])
             names.setdefault(key, row["litera"])
-            area = f" · {row['area'].replace('.', ',')} м²" if row["area"] is not None else ""
+            area = " · " + _map_amount(row["area"], "м²", row.get("area_estimated")) if row["area"] is not None else ""
             detail = "запись на всю литеру" if row["litera_record"] else "без контура"
             members[key].append(f"{row['label']} ({detail}){area}")
     rows = []
     for key, name in sorted(names.items(), key=lambda item: alphabetical(item[1])):
         summary = summaries.get(key, {})
-        area = summary.get("area")
-        area_text = f"{area.replace('.', ',')} м²" if area is not None else "Не указана"
-        fact_rate = summary.get("fact_rate")
-        fact_rate_text = f"{fact_rate.replace('.', ',')} ₽/м²" if fact_rate is not None else "Не указана"
-        rate = summary.get("rate")
-        rate_text = f"{rate.replace('.', ',')} ₽/м²" if rate is not None else "Не указана"
+        area_text = _map_amount(summary.get("area"), "м²", summary.get("area_estimated"))
+        fact_rate_text = _map_amount(summary.get("fact_rate"), "₽/м²", summary.get("area_estimated"))
+        rate_text = _map_amount(summary.get("rate"), "₽/м²")
         if summary.get("rate_varies"):
             rate_text += " (разные)"
         state = profiles.get(key, {}).get("parameters", {}).get("state")

@@ -115,6 +115,7 @@ details[open] > summary { margin-bottom: .75rem; }
 [data-priority="medium"], [data-room-status="notready"] { --item-color: #916010; }
 [data-priority="low"], [data-room-status="free"] { --item-color: #167747; }
 [data-room-status="busy"] { --item-color: #2457bc; }
+[data-room-status="occupied"] { --item-color: #495774; }
 [data-room-status="closed"] { --item-color: #555d6d; }
 [data-room-status="tech"] { --item-color: #706080; }
 [data-room-status="unknown"] { --item-color: #64748b; }

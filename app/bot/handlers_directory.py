@@ -249,7 +249,7 @@ async def premises_list(callback: CallbackQuery, state: FSMContext) -> None:
         pages_total = (total + _PREM_PAGE - 1) // _PREM_PAGE
         lines.append(f"Стр. {offset // _PREM_PAGE + 1}/{pages_total}. Нажмите № для карточки:")
         for idx, p in enumerate(page, start=offset + 1):
-            area = f", {p.area} м²" if p.area is not None else ""
+            area = f", {'≈ ' if p.area_estimated else ''}{p.area} м²" if p.area is not None else ""
             who = ""
             if occ.get(p.id):
                 who = " · " + _short(", ".join(occ[p.id]))
@@ -284,7 +284,7 @@ async def _render_premises_card(message, pid: int, state: FSMContext | None = No
         ))).scalars().all() if p else []
     if p is None:
         return False
-    area = f", {p.area} м²" if p.area is not None else ""
+    area = f", {'≈ ' if p.area_estimated else ''}{p.area} м²" if p.area is not None else ""
     text = (
         f"<b>Помещение</b>\n{escape(p.label)}{area}\n"
         f"Литера: {escape(p.litera or '— не указана')}\n"
@@ -299,7 +299,7 @@ async def _render_premises_card(message, pid: int, state: FSMContext | None = No
         rent = sum((lease.rent_amount for lease in active_leases), Decimal(0))
         text += f"\nФактическая рента: {rent} ₽/мес"
         if p.area and len(active_leases) == 1:
-            text += f"\nФактическая ставка: {(rent / p.area).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)} ₽/м²"
+            text += f"\nФактическая ставка: {'≈ ' if p.area_estimated else ''}{(rent / p.area).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)} ₽/м²"
         else:
             text += "\nФактическая ставка: не рассчитана"
     navigation = (await state.get_data()).get("premises_navigation") if state else None

@@ -291,7 +291,7 @@ def premises_status(room: Premises, has_lease: bool) -> str:
     if has_lease:
         return "busy"
     if room.is_occupied:
-        return "unknown"
+        return "occupied"
     return {"ready": "free", "notready": "notready", "closed": "closed",
             "tech": "tech", "build": "build"}.get(room.readiness, "unknown")
 
@@ -317,15 +317,17 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
         individual = [room for room in entries if not room["litera_record"]]
         aggregate = aggregates[0] if len(aggregates) == 1 else None
         mapped_aggregate = aggregate and any(room.get("lease_scope_id") == aggregate["id"] for room in individual)
+        linked_by_contour = {room["contour_id"]: room for room in individual if room["contour_id"] in contours[key]}
+        unbound_contours = contours[key] - linked_by_contour.keys()
         known_area = sum((Decimal(room["area"]) for room in individual if room["area"] is not None), Decimal(0))
-        unbound_contours = contours[key] - {room["contour_id"] for room in individual}
 
         # A legacy aggregate can overlap the individual records. Never add it to their sum.
         aggregate_area = aggregate["area"] if aggregate else None
         area = next((value for value in (saved_area, aggregate_area)
                      if value is not None and Decimal(value) >= known_area), None)
-        if (individual and not unbound_contours and (not aggregates or mapped_aggregate)
-                and all(room["area"] for room in individual)):
+        from_rooms = bool(individual and not unbound_contours and (contours[key] or not aggregates or mapped_aggregate)
+                          and all(room["area"] for room in individual))
+        if from_rooms:
             area = str(known_area)
 
         rented = [room for room in individual if by_premises.get(room["id"])]
@@ -343,10 +345,7 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
         if rate_varies:
             rate = str((sum(rates) / len(rates)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
         elif rate is None and rates and len(rates) == len(rate_records):
-            if (rate_records is individual and not unbound_contours) or (
-                aggregate_area is not None and area is not None and Decimal(aggregate_area) == Decimal(area)
-                and rate_records is not individual
-            ):
+            if rate_records is not individual or not unbound_contours:
                 rate = str(rates[0])
         tenant_sources = {room["id"] for room in rented}
         tenant_sources.update(room["lease_scope_id"] for room in individual if room.get("lease_scope_id"))
@@ -362,10 +361,14 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
         }
         if aggregate and not individual:
             summaries[key]["status"] = aggregate["status"]
-        elif (mapped_aggregate or not (aggregate and aggregate["tenants"])) and any(
-                room["status"] == "busy" for room in individual):
-            if any(room["status"] in {"free", "notready", "closed", "tech", "build"} for room in individual):
+        elif contours[key]:
+            physical_statuses = {room["status"] for room in linked_by_contour.values()}
+            if unbound_contours:
+                physical_statuses.add("unknown")
+            if "busy" in physical_statuses and len(physical_statuses) > 1:
                 summaries[key]["status"] = "partial"
+        if from_rooms and any(room.get("area_estimated") for room in individual):
+            summaries[key]["area_estimated"] = True
     return summaries
 
 async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
@@ -384,20 +387,22 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
                              if key in {"id", "plan", "number", "floor", "location", "shape"}} for space in spaces]
     contour_literas = {key: assignments.get(key) for key in room_ids}
     legacy_profiles = defaultdict(list)
+    by_id = {room.id: room for room in premises}
     for room in premises:
-        leases = by_premises.get(room.id, [])
-        occupants = leases or by_premises.get(room.lease_scope_id, [])
-        rents = [rent for _, rent in leases]
-        rent_fact = sum(rents, Decimal(0)) if rents and all(rent is not None for rent in rents) else None
-        area = room.area if room.area is not None and room.area > 0 else None
-        status = premises_status(room, bool(occupants))
         contour = room.map_contour_id
-        fact_rate = karta.fact_rate({"fact_area": area, "rent_fact": rent_fact})
         if contour in data["overrides"]:
             litera = data["overrides"][contour]
         else:
             litera = room.litera or contour_literas.get(contour)
         litera_key = _key(litera)
+        scope = by_id.get(room.lease_scope_id)
+        scope_id = scope.id if scope and litera_key and _key(scope.litera) == litera_key else None
+        leases = by_premises.get(room.id, [])
+        occupants = leases or by_premises.get(scope_id, [])
+        rents = [rent for _, rent in leases]
+        rent_fact = sum(rents, Decimal(0)) if rents and all(rent is not None for rent in rents) else None
+        area = room.area if room.area is not None and room.area > 0 else None
+        fact_rate = karta.fact_rate({"fact_area": area, "rent_fact": rent_fact})
         label = KRASNODAR_PREFIX.sub("", room.label.strip(), count=1)
         label = re.sub(r"^литера\s+", "", label, flags=re.I)
         has_litera_label = bool(litera_key and _key(label) == litera_key)
@@ -416,7 +421,7 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
             "site_unassigned": room.site_id is None,
             "area": str(area) if area is not None else None,
             "readiness": room.readiness,
-            "status": status,
+            "status": premises_status(room, bool(occupants)),
             "tenants": ", ".join(dict.fromkeys(tenant for tenant, _ in occupants)) or None,
             "rent_fact": str(rent_fact) if rent_fact is not None else None,
             "fact_rate": str(fact_rate) if fact_rate is not None else None,
@@ -425,8 +430,10 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
         })
         if occupants and not leases:
             data["rooms"][-1]["covered_by_group_lease"] = True
-        if room.lease_scope_id:
-            data["rooms"][-1]["lease_scope_id"] = room.lease_scope_id
+        if room.area_estimated and area is not None:
+            data["rooms"][-1]["area_estimated"] = True
+        if scope_id:
+            data["rooms"][-1]["lease_scope_id"] = scope_id
     for key, candidates in legacy_profiles.items():
         if len(candidates) != 1:
             continue
@@ -464,6 +471,8 @@ async def update_technical_literas(session: AsyncSession, landlord_id: int, cont
             # Save explicit bindings previously supplied via environment as well.
             if room.map_contour_id in (None, contour):
                 room.map_contour_id = contour
+                if _key(room.litera) != _key(litera):
+                    room.lease_scope_id = None
                 room.litera = litera
     litera_key = await _ensure_litera(session, landlord_id, litera)
     for contour in keys:
@@ -478,7 +487,10 @@ async def sync_directory_room(session: AsyncSession, room: Premises) -> None:
         await session.scalar(select(Landlord.id).where(Landlord.id == room.landlord_id).with_for_update())
     space = await session.get(MapSpace, (room.landlord_id, room.map_contour_id))
     if space is not None:
-        space.litera_key = await _ensure_litera(session, room.landlord_id, room.litera)
+        new_key = await _ensure_litera(session, room.landlord_id, room.litera)
+        if space.litera_key != new_key:
+            room.lease_scope_id = None
+        space.litera_key = new_key
 
 
 async def render_technical_html(session: AsyncSession, landlord_id: int) -> bytes:

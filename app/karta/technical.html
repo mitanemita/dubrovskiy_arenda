@@ -11833,6 +11833,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   const statuses = {
     busy: {label: 'Арендовано', color: '#b0c6e8'},
     partial: {label: 'Частично арендовано', color: '#d3bce6'},
+    occupied: {label: 'Занято', color: '#b5bacd'},
     free: {label: 'Свободно, готово к сдаче', color: '#b8d7c1'},
     notready: {label: 'Не готово к сдаче', color: '#e6cda3'},
     closed: {label: 'Не сдаётся', color: '#c6c8cf'},
@@ -11859,7 +11860,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
 
   function withAssignments(item, data = {}, fallbackStatus = 'unknown') {
     const litera = typeof data.litera === 'string' ? data.litera.trim() : '';
-    return {...item, label: data.label, area: data.area, readiness: data.readiness, literaRecord: data.litera_record,
+    return {...item, label: data.label, area: data.area, areaEstimated: data.area_estimated === true, readiness: data.readiness, literaRecord: data.litera_record,
       tenants: data.tenants, rent_fact: data.rent_fact, factRate: data.fact_rate,
       coveredByGroupLease: data.covered_by_group_lease === true,
       rate: data.rate,
@@ -12053,15 +12054,13 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
         const labels = svgElement('g', {class: 'generated-layer'});
         for (const room of visibleRooms) {
           const geometry = shape.rooms[String(room.number)];
-          const literaStatus = room.litera ? literaSummaries[literaKey(room.litera)]?.status : null;
-          const mapStatus = literaStatus === 'partial' ? 'partial' : room.status;
           const polygon = svgElement('polygon', {
             points: geometry.points, class: 'map-room', 'data-room-id': room.id,
-            tabindex: '0', role: 'button', 'data-status': mapStatus,
+            tabindex: '0', role: 'button', 'data-status': room.status,
             'aria-pressed': String(currentTarget?.item === room),
-            'aria-label': roomName(room) + ' · ' + (room.litera || 'литера не указана') + ' · ' + statuses[mapStatus].label,
+            'aria-label': roomName(room) + ' · ' + (room.litera || 'литера не указана') + ' · ' + statuses[room.status].label,
           });
-          polygon.style.fill = statuses[mapStatus].color;
+          polygon.style.fill = statuses[room.status].color;
           const tooltip = svgElement('title');
           tooltip.textContent = polygon.getAttribute('aria-label');
           polygon.appendChild(tooltip);
@@ -12197,9 +12196,9 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
 
   const unknown = 'Не указано';
   const formatter = new Intl.NumberFormat('ru-RU', {maximumFractionDigits: 2});
-  function displayAmount(value, unit) {
+  function displayAmount(value, unit, estimated = false) {
     return value == null || value === '' || !Number.isFinite(Number(value)) ?
-      unknown : formatter.format(Number(value)) + ' ' + unit;
+      unknown : (estimated ? '≈ ' : '') + formatter.format(Number(value)) + ' ' + unit;
   }
 
   function roomName(room) {
@@ -12210,7 +12209,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   }
 
   function roomArea(room) {
-    return ['Площадь', displayAmount(room.area, 'м²')];
+    return ['Площадь', displayAmount(room.area, 'м²', room.areaEstimated)];
   }
 
   function statusBadge(item) {
@@ -12232,7 +12231,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   }
 
   function rentDetails(item) {
-    const factRate = displayAmount(item.factRate, '₽/м²');
+    const factRate = displayAmount(item.factRate, '₽/м²', item.areaEstimated);
     return [
       ['Арендатор', item.tenants || unknown],
       ['Фактическая арендная плата', displayAmount(item.rent_fact, '₽/мес.')],
@@ -12297,8 +12296,9 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     container.replaceChildren();
     if (!litera) return;
     const line = document.createElement('p');
-    line.textContent = 'Общая площадь: ' + displayAmount(summary?.area, 'м²');
+    line.textContent = 'Общая площадь: ' + displayAmount(summary?.area, 'м²', summary?.area_estimated);
     container.append(line);
+    if (summary?.status === 'partial') container.append(statusBadge(summary));
   }
 
   function renderRoomList(container, title, entries, buttonText, showRent = false) {
@@ -12339,7 +12339,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const rent = element('litera-rent');
     rent.hidden = !summary || !(summary.tenants || summary.rate != null || summary.rate_varies);
     if (!rent.hidden) {
-      const rows = rentDetails({...summary, factRate: summary.fact_rate});
+      const rows = rentDetails({...summary, factRate: summary.fact_rate, areaEstimated: summary.area_estimated});
       if (summary.rate_varies) rows[3][1] += ' (разные)';
       renderDetailRows(rent.querySelector('dl'), rows);
     }
@@ -12409,10 +12409,10 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       'Для этой литеры нет контура на карте.' : '';
     const list = element('rooms');
     renderRoomList(list, 'Помещения на карте', drawn, room => {
-      return roomName(room) + ' · ' + room.floor + ' этаж · ' + displayAmount(room.area, 'м²');
+      return roomName(room) + ' · ' + room.floor + ' этаж · ' + displayAmount(room.area, 'м²', room.areaEstimated);
     });
     renderRoomList(element('accounting-rooms'), 'Записи БД без контура', records.filter(room => !room.plan), room =>
-      roomName(room) + ' · ' + displayAmount(room.area, 'м²') +
+      roomName(room) + ' · ' + displayAmount(room.area, 'м²', room.areaEstimated) +
       (room.siteUnassigned ? ' · площадка не назначена' : ''), true);
     const matchingStairs = stairs.filter(belongs);
     if (matchingStairs.length && !drawn.length) {

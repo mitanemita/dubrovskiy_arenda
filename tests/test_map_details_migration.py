@@ -38,7 +38,7 @@ def test_map_details_migration_keeps_existing_records(tmp_path):
         conn.execute("INSERT INTO map_spaces (landlord_id,contour_id,litera_key,drawing) VALUES (1,'room-1','Д',?)",
                      (json.dumps({"id": "room-1", "shape": {"points": "0,0 1,0 0,1"},
                                   "drawingArea": "150", "drawingLitera": "А", "drawingEstimated": True}),))
-    migrate("upgrade", "head")
+    migrate("upgrade", "0017")
     with sqlite3.connect(db) as conn:
         for table in tables:
             rows = conn.execute(f"SELECT {columns[table]} FROM {table}").fetchall()
@@ -144,3 +144,43 @@ def test_whole_litera_migration_keeps_lease_and_adds_individual_rooms(tmp_path):
             rooms = conn.execute("SELECT area FROM premises WHERE lease_scope_id=?", (parent_id,)).fetchall()
             assert len(rooms) == count
             assert round(sum(room[0] for room in rooms), 2) == area
+
+
+def test_room_area_migration_covers_every_contour_and_preserves_saved_values(tmp_path):
+    from app.services.karta_service import _technical_template
+
+    repo = Path(__file__).resolve().parents[1]
+    db = tmp_path / "all-room-areas.sqlite"
+    env = {**os.environ, "DATABASE_URL": f"sqlite+aiosqlite:///{db}"}
+
+    def migrate(revision):
+        subprocess.run([sys.executable, "-m", "alembic", "upgrade", revision], cwd=repo, env=env,
+                       check=True, capture_output=True, text=True)
+
+    migrate("0019")
+    _, contours, _ = _technical_template()
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO landlords (id,name,type,inn,tax_mode) VALUES (1,'Владелец','ip','123456789012','ausn')")
+        conn.execute("INSERT INTO property_sites (id,landlord_id,name,template_key) VALUES (1,1,'Краснодар','krasnodar')")
+        conn.execute("INSERT INTO map_literas (landlord_id,key,name,parameters) VALUES (1,'И4','И4','{}')")
+        conn.executemany("INSERT INTO map_spaces (landlord_id,contour_id,litera_key,drawing) VALUES (1,?,?,?)",
+                         [(cid, "И4" if cid == "room-113" else None, json.dumps({"id": cid})) for cid in contours])
+        conn.executemany("INSERT INTO premises (id,landlord_id,label,litera,site_id,area,map_contour_id,is_occupied) "
+                         "VALUES (?,1,?,?,1,?,?,0)", [
+            (1, "Краснодар И4 №1", "И4", 28.5, None),
+            (2, "Старый пустой метраж", None, 0, "room-101"),
+            (3, "Уточнённая вручную", None, 101.2, "room-102"),
+        ])
+
+    migrate("head")
+    with sqlite3.connect(db) as conn:
+        rooms = {cid: (area, estimated, litera) for cid, area, estimated, litera in conn.execute(
+            "SELECT map_contour_id,area,area_estimated,litera FROM premises"
+        )}
+        assert rooms.keys() == contours.keys()
+        assert conn.execute("SELECT id FROM premises WHERE map_contour_id='room-113'").fetchone() == (1,)
+        assert rooms["room-113"] == (28.5, 0, "И4")
+        assert rooms["room-101"] == (11.9, 1, None)
+        assert rooms["room-102"] == (101.2, 0, None)
+        assert sum(estimated for _, estimated, _ in rooms.values()) == 19
+        assert all(area > 0 for area, _, _ in rooms.values())

@@ -19,11 +19,8 @@
 Только стандартная библиотека Python 3.9+.
 
     python3 karta.py show   FILE [ЛИТЕРА]
-    python3 karta.py set    FILE ЛИТЕРА поле=значение ...
-    python3 karta.py render FILE
     python3 karta.py check  FILE            # проверка: цвет = арендатор/готовность
     python3 karta.py export FILE data.json
-    python3 karta.py import FILE data.json
 """
 from __future__ import annotations
 
@@ -429,24 +426,12 @@ def main(argv: list[str]) -> int:
         for it in data:
             if not rest or it["id"] == rest[0]:
                 print(summary(it), end="\n\n")
-    elif cmd == "set":
-        lit, kv = rest[0], {}
-        for a in rest[1:]:
-            k, _, v = a.partition("=")
-            kv[k] = v
-        it = update(data, lit, **kv)
-        _write(path, apply(html, data))
-        print(summary(it))
-    elif cmd == "render":
-        _write(path, apply(html, data))
     elif cmd == "check":
         bad = check(data)
         print("\n".join(bad) if bad else "OK: цвет всех литер соответствует данным")
         return 1 if bad else 0
     elif cmd == "export":
         _write(rest[0], json.dumps(data, ensure_ascii=False, indent=1))
-    elif cmd == "import":
-        _write(path, apply(html, json.loads(_read(rest[0]))))
     else:
         print(__doc__)
         return 1

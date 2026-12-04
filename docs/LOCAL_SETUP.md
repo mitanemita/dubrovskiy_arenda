@@ -154,31 +154,9 @@ python -m app.bot.runner
 
 ## 5. Интерактивная карта базы локально
 
-Карте не нужен ни сервер, ни Docker — только Python (подойдёт любой 3.9+), без сторонних библиотек.
+Откройте раздел **Карта** в веб-кабинете запущенного приложения. Площади и готовность редактируются в карточке помещения.
 
-Файлы: `app/karta/Karta-krasnodar.html` (страница) и `app/karta/karta.py` (скрипт данных).
-
-Посмотреть карту — открыть HTML двойным щелчком в браузере (Chrome, Edge, Safari 15.4+, Firefox 121+).
-
-Команды (Windows: `py -3.11` вместо `python3`):
-```bash
-python3 app/karta/karta.py show app/karta/Karta-krasnodar.html К5
-```
-```bash
-python3 app/karta/karta.py set app/karta/Karta-krasnodar.html Е6 tenant="Иванов" rent_fact=20000
-```
-```bash
-python3 app/karta/karta.py check app/karta/Karta-krasnodar.html
-```
-`check` проверяет, что цвет каждой литеры соответствует арендатору/готовности.
-
-Скриншоты для проверки (необязательно):
-```bash
-pip install playwright
-```
-```bash
-playwright install chromium
-```
+В Telegram карта доступна через **Учёт и финансы → Карта базы**.
 
 ---
 
