@@ -165,8 +165,9 @@ async def contract(request):
         debt = max(charge.amount - charge.paid_amount, Decimal(0))
         pay = (f'<button name="operation" value="charge.{charge.id}">Записать оплату</button>'
                if active and debt else "")
-        rows += f"""<tr><td>{CHARGE_LABELS[charge.type]}</td><td>{charge.amount}</td><td>{charge.paid_amount}</td>
-<td>{debt}</td><td><a href="/app/finance/correct/charge/{charge.id}">Корректировка</a>
+        rows += f"""<tr><td data-label="Вид">{CHARGE_LABELS[charge.type]}</td>
+<td data-label="Начислено, ₽">{charge.amount}</td><td data-label="Оплачено, ₽">{charge.paid_amount}</td>
+<td data-label="Остаток, ₽">{debt}</td><td data-label="Действия" class="charge-actions"><a href="/app/finance/correct/charge/{charge.id}">Корректировка</a>
 {payment_form(request, action, period, pay, value=debt) if pay else ''}</td></tr>"""
     month_form = f'<form method="get" action="{action}"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label><button>Показать</button></form>'
     choices = ""
@@ -182,7 +183,7 @@ async def contract(request):
 {payment_form(request, action, period, electricity)}
 {payment_form(request, action, period, arbitrary)}</div></section>"""
     return page("Договор", f"""<div class="section-head"><div><h1>{e(tenant)}</h1><p>Договор № {e(lease.contract_no)}</p></div>
-{month_form}</div><div class="stack" data-contract-content><section class="panel"><h2>Начисления</h2><div class="table-wrap">
+{month_form}</div><div class="stack" data-contract-content><section class="panel"><h2>Начисления</h2><div class="table-wrap report-table">
 <table><thead><tr><th>Вид</th><th>Начислено, ₽</th><th>Оплачено, ₽</th><th>Остаток, ₽</th><th>Действия</th>
 </tr></thead><tbody>{rows}</tbody></table></div></section>{choices}</div>""", signed_in=True)
 

@@ -149,6 +149,12 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         assert data["overrides"]["room-67"] == "К9"
         assert data["stairs"] == [{"contour_id": "stair-k3_1@1", "litera": "К9", "status": "tech"}]
         assert premises.litera == "К3"
+        assert len(data["geometry"]) == 156
+        saved_profile = await client.post("/app/map/litera", headers=headers, allow_redirects=False,
+                                          data={"litera":"К9", "state":"Новый ремонт", "note":"Проверено"})
+        assert saved_profile.status == 303
+        data = await server.karta_service.technical_map_data(session, owner_id)
+        assert data["litera_profiles"]["К9"]["parameters"] == {"state":"Новый ремонт", "note":"Проверено"}
         foreign = await client.get(f"/app/finance/correct/expense/{foreign_id}", headers=headers)
         assert foreign.status == 404
         response = await client.get(f"{path}?month=2025-01", headers=headers)
@@ -202,8 +208,8 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
 
 
 async def test_technical_catalogue_initializes_once_and_preserves_existing_rooms(web_session, monkeypatch):
-    from app.db.models import Premises
-    from app.services import technical_seed
+    from app.db.models import MapSpace, Premises
+    from app.services import settings_service, technical_seed
 
     db = web_session
     monkeypatch.delenv("KARTA_TECHNICAL_BINDINGS", raising=False)
@@ -243,10 +249,25 @@ async def test_technical_catalogue_initializes_once_and_preserves_existing_rooms
                for room in rooms if room.map_details)
     assert any(room.map_contour_id and room.readiness == "tech" for room in rooms)
 
+    await settings_service.set_setting(db, owner.id, "technical_map_literas_v1", '{"room-67":"Новая","room-68":null}')
+    await db.commit()
+    await server.karta_service.initialize_map_registry(db, owner.id)
+    data = await server.karta_service.technical_map_data(db, owner.id)
+    assert data["overrides"]["room-67"] == "Новая" and data["overrides"]["room-68"] is None
     await server.karta_service.update_technical_literas(db, owner.id, ["room-61"], "К9")
+    space = await db.get(MapSpace, (owner.id, "room-61"))
+    assert space.litera_key == "К9"
+    original = space.drawing
+    new_shape = {**original["shape"], "center": [123, 456]}
+    space.drawing = {**original, "shape": new_shape}
+    await db.commit()
+    data = await server.karta_service.technical_map_data(db, owner.id)
+    assert next(row for row in data["geometry"] if row["id"] == "room-61")["shape"]["center"] == [123, 456]
     assert matched.litera == "К9"
     matched.area = Decimal("123.45")
     await db.commit()
+    await server.karta_service.initialize_map_registry(db, owner.id)
+    assert (await db.get(MapSpace, (owner.id, "room-61"))).drawing["shape"]["center"] == [123, 456]
     assert await technical_seed.import_once(db, owner.id) is None
     rendered = (await server.karta_service.render_technical_html(db, owner.id)).decode()
     assert '"contour_id": "room-61", "litera": "К9"' in rendered

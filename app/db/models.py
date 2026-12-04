@@ -15,6 +15,7 @@ from sqlalchemy import (
     DateTime,
     Enum as SAEnum,
     ForeignKey,
+    ForeignKeyConstraint,
     Integer,
     JSON,
     Numeric,
@@ -159,6 +160,32 @@ class Premises(TimestampMixin, Base):
     landlord: Mapped[Landlord] = relationship(back_populates="premises")
     meters: Mapped[list[Meter]] = relationship(back_populates="premises", cascade="all, delete-orphan")
     leases: Mapped[list[Lease]] = relationship(back_populates="premises")
+
+
+class MapLitera(TimestampMixin, Base):
+    """Параметры литеры на технической карте."""
+
+    __tablename__ = "map_literas"
+
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    name: Mapped[str] = mapped_column(String(32), nullable=False)
+    parameters: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+
+class MapSpace(TimestampMixin, Base):
+    """Геометрия и назначение физического помещения или лестничной площадки."""
+
+    __tablename__ = "map_spaces"
+    __table_args__ = (
+        ForeignKeyConstraint(["landlord_id", "litera_key"], ["map_literas.landlord_id", "map_literas.key"],
+                             name="fk_map_space_litera"),
+    )
+
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), primary_key=True)
+    contour_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    litera_key: Mapped[str | None] = mapped_column(String(128))
+    drawing: Mapped[dict] = mapped_column(JSON, nullable=False)
 
 
 class Tenant(TimestampMixin, Base):

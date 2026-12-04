@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.db.base import async_session_factory
 from app.db.enums import OrgType, TaxMode, UserRole
 from app.db.models import Landlord, User
-from app.services import settings_service, technical_seed
+from app.services import karta_service, settings_service, technical_seed
 from app.utils.logger import logger
 
 
@@ -43,6 +43,7 @@ async def bootstrap() -> None:
             logger.info("Импорт карты: создано %s, привязано %s, требует сверки %s",
                         map_import["created"], map_import["matched"], len(map_import["deferred"]))
 
+        await karta_service.initialize_map_registry(session, landlord.id)
         await settings_service.ensure_defaults(session, landlord.id)
 
         for tg_id in settings.admin_ids:

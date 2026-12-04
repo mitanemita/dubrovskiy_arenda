@@ -34,10 +34,11 @@ def month(request):
 
 def table(headings, rows):
     head = "".join(f"<th scope='col'>{e(name)}</th>" for name in headings)
-    body = "".join("<tr>" + "".join(f"<td>{e(value)}</td>" for value in row) + "</tr>" for row in rows)
+    body = "".join("<tr>" + "".join(f'<td data-label="{e(label)}">{e(value)}</td>'
+                                    for label, value in zip(headings, row)) + "</tr>" for row in rows)
     if not body:
         return '<p class="muted">Записей пока нет.</p>'
-    return f'<div class="table-wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+    return f'<div class="table-wrap report-table"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
 
 
 def stats(summary):
@@ -146,7 +147,9 @@ async def directory(request):
 async def map_page(request):
     return page("Карта базы", """<div class="section-head"><h1>Карта базы</h1>
 <div class="toolbar"><a href="/app/directory" class="button secondary">Помещения</a>
-<a href="/app/map/settings" class="button secondary">Настройки карты</a></div></div>
+<a href="/app/map/settings" class="button secondary">Настройки карты</a>
+<a href="/app/map/litera" class="button secondary">Параметры литер</a></div></div>
+<a class="button map-fullscreen" href="/app/map/plan">Открыть карту на весь экран</a>
 <iframe title="План помещений" src="/app/map/plan" sandbox="allow-scripts"></iframe>""", signed_in=True)
 
 
@@ -186,6 +189,48 @@ async def map_save_settings(request):
     try:
         litera = directory_service.normalize_litera(str(form.get("litera", "")), required=True) if action == "assign" else None
         await karta_service.update_technical_literas(db, request["landlord"], contours, litera)
+        await db.commit()
+    except ValueError as exc:
+        await db.rollback()
+        return finance_forms.form_error(str(exc))
+    return web.HTTPSeeOther("/app/map")
+
+
+async def map_litera(request):
+    data = await karta_service.technical_map_data(request["db"], request["landlord"])
+    profiles = data["litera_profiles"]
+    names = {profile["name"] for profile in profiles.values()}
+    names.update(row["litera"] for row in data["rooms"] if row["litera"])
+    current = request.query.get("litera", "")
+    options = "".join(
+        f'<option value="{e(name)}" {"selected" if name == current else ""}>{e(name)}</option>'
+        for name in sorted(names, key=alphabetical)
+    )
+    fields = ""
+    if current in names:
+        parameters = profiles.get(karta_service._key(current), {}).get("parameters", {})
+        inputs = "".join(
+            f'<label>{e(label)}<textarea name="{field}" maxlength="1000" rows="2">{e(parameters.get(field))}</textarea></label>'
+            for field, label in karta_service.LITERA_FIELDS.items()
+        )
+        fields = f"""<section class="panel"><h2>Литера {e(current)}</h2>
+<form method="post" action="/app/map/litera"><input type="hidden" name="litera" value="{e(current)}">
+<div class="grid">{inputs}</div><button>Сохранить параметры</button></form></section>"""
+    return page("Параметры литер", f"""<div class="section-head"><h1>Параметры литер</h1>
+<a class="button secondary" href="/app/map">К карте</a></div><div class="stack"><section class="panel">
+<form method="get" action="/app/map/litera"><label>Литера<select name="litera" required>
+<option value="">Выберите литеру</option>{options}</select></label><button>Открыть</button></form></section>{fields}</div>""", signed_in=True)
+
+
+async def map_save_litera(request):
+    form = await request.post()
+    db = request["db"]
+    try:
+        name = directory_service.normalize_litera(str(form.get("litera", "")), required=True)
+        parameters = {field: str(form.get(field, "")).strip() for field in karta_service.LITERA_FIELDS}
+        if any(len(value) > 1000 for value in parameters.values()):
+            raise ValueError("Параметр должен быть не длиннее 1000 символов.")
+        await karta_service.update_litera_parameters(db, request["landlord"], name, parameters)
         await db.commit()
     except ValueError as exc:
         await db.rollback()
@@ -331,4 +376,6 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         web.get("/app/map/plan", map_plan),
         web.get("/app/map/settings", map_settings),
         web.post("/app/map/settings", map_save_settings),
+        web.get("/app/map/litera", map_litera),
+        web.post("/app/map/litera", map_save_litera),
     ])
