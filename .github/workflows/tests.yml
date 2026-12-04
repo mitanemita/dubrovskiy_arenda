@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - codex/web-cabinet
+      - web-cabinet
   pull_request:
 
 permissions:

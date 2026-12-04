@@ -78,5 +78,4 @@ if docker compose ps --status running --services 2>/dev/null | grep -qx bot; the
     *"@$GIT_COMMIT "*) printf '\n\033[32m✅ Запущена актуальная версия: %s\033[0m\n' "$running" ;;
     *) die "Бот запущен, но версия не совпала (в боте: «${running:-нет ответа}», ожидалась $GIT_COMMIT). Логи: docker compose logs --tail 50 bot" ;;
   esac
-  echo "В Telegram: /version — должно быть то же самое."
 fi

@@ -1,4 +1,4 @@
-"""Доступ к боту: посторонние не проходят ни к сообщениям, ни к кнопкам."""
+"""Доступ к командам входа в веб-кабинет."""
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -28,10 +28,45 @@ async def test_operator_passes(allow_only_111):
     handler.assert_awaited_once()
 
 
-def test_access_checked_for_messages_and_buttons():
-    """Проверка доступа подключена и к сообщениям, и к нажатиям кнопок."""
-    from pathlib import Path
 
-    src = Path("app/bot/runner.py").read_text(encoding="utf-8")
-    assert "dp.message.outer_middleware(AccessMiddleware())" in src
-    assert "dp.callback_query.outer_middleware(AccessMiddleware())" in src
+async def test_bot_is_only_for_private_sign_in(allow_only_111, monkeypatch):
+    from datetime import datetime, timezone
+
+    from aiogram import Bot
+    from aiogram.dispatcher.event.bases import UNHANDLED
+    from aiogram.types import Chat, Message, Update, User
+
+    from app.bot.runner import build_dispatcher
+    from app.web.auth import Auth
+
+    auth = Auth()
+    browser = auth.begin(111)
+    delivery = auth.pending(browser).delivery_token
+    dispatcher = build_dispatcher(auth)
+    answer = AsyncMock()
+    monkeypatch.setattr(Message, "answer", answer)
+
+    def update(text, employee_id=111, chat_type="private"):
+        return Update(update_id=1, message=Message(
+            message_id=1, date=datetime.now(timezone.utc), text=text,
+            chat=Chat(id=employee_id, type=chat_type),
+            from_user=User(id=employee_id, is_bot=False, first_name="Оператор"),
+        ))
+
+    assert dispatcher.resolve_used_update_types() == ["message"]
+    async with Bot("111:fake-token").context() as bot:
+        for old_command in ("/menu", "/version", "/pay", "/tasks"):
+            assert await dispatcher.feed_update(bot, update(old_command)) is UNHANDLED
+        assert await dispatcher.feed_update(bot, update("/webkey", chat_type="group")) is UNHANDLED
+        answer.assert_not_called()
+
+        await dispatcher.feed_update(bot, update(f"/start web_{delivery}", employee_id=999))
+        assert auth.pending(browser).code is None
+        answer.assert_awaited_once_with(access.DENIED_TEXT)
+
+        answer.reset_mock()
+        await dispatcher.feed_update(bot, update(f"/start web_{delivery}"))
+        code = auth.pending(browser).code
+        assert code is not None
+        answer.assert_awaited_once()
+        assert code in answer.await_args.args[0]
