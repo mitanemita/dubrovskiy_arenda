@@ -161,44 +161,31 @@ async def directory(request):
 async def map_page(request):
     return page("Карта базы", """<div class="section-head"><h1>Карта базы</h1>
 <div class="toolbar"><a href="/app/directory" class="button secondary">Помещения</a>
-<a href="/app/map/settings" class="button secondary">Настройки карты</a>
+<a href="/app/map/plan?edit=1" class="button">Изменить карту</a>
 <a href="/app/map/litera" class="button secondary">Параметры литер</a></div></div>
 <a class="button map-fullscreen" href="/app/map/plan">Открыть карту на весь экран</a>
 <iframe title="План помещений" src="/app/map/plan" sandbox="allow-scripts"></iframe>""", signed_in=True)
 
 
 async def map_settings(request):
-    options = await karta_service.technical_contour_options(request["db"], request["landlord"])
-    floors = []
-    for floor in (1, 2):
-        checkboxes = "".join(
-            f'<label class="contour-choice" data-search-item><input name="contour" type="checkbox" value="{e(key)}">'
-            f'<span>{e(label)} <small>Литера {e(litera) if litera else "не назначена"}</small></span></label>'
-            for key, level, label, litera in sorted(options, key=lambda row: alphabetical(row[2]))
-            if level == floor
-        )
-        floors.append(f'<details class="panel" open><summary>{floor} этаж</summary>'
-                      f'<div class="contour-list">{checkboxes}</div></details>')
-    return page("Настройки карты", f"""<div class="section-head"><h1>Настройки карты</h1>
-<a class="button secondary" href="/app/map">Вернуться к карте</a></div>
-<form method="post" action="/app/map/settings" class="stack" data-filter-scope>
-<section class="panel"><h2>Переопределение литер</h2>
-<p>Выберите комнаты или лестницы, затем задайте им общую литеру.
-Связанные записи БД получат ту же литеру. Записи без связи с контуром редактируются в справочнике.</p>
-<div class="toolbar"><label>Новая литера<input name="litera" maxlength="32" placeholder="Например, К3"></label>
-<button name="action" value="assign">Назначить</button>
-<button name="action" value="clear" class="secondary">Снять литеру</button></div></section>
-<label>Поиск по номеру или литере<input type="search" data-filter></label>{"".join(floors)}</form>""", signed_in=True)
+    return web.HTTPSeeOther("/app/map/plan?edit=1")
 
 
 async def map_save_settings(request):
+    wants_json = request.headers.get("Accept") == "application/json"
+
+    def invalid(message):
+        if wants_json:
+            return web.json_response({"error": message}, status=400)
+        return finance_forms.form_error(message)
+
     form = await request.post()
     action = form.get("action")
     if action not in {"assign", "clear"}:
-        return finance_forms.form_error("Выберите действие.")
+        return invalid("Выберите действие.")
     contours = form.getall("contour", [])
     if not contours or any(not isinstance(key, str) or len(key) > 64 for key in contours):
-        return finance_forms.form_error("Выберите помещения или лестницы из списка.")
+        return invalid("Выберите помещения или лестницы на карте.")
     db = request["db"]
     try:
         litera = directory_service.normalize_litera(str(form.get("litera", "")), required=True) if action == "assign" else None
@@ -206,7 +193,9 @@ async def map_save_settings(request):
         await db.commit()
     except ValueError as exc:
         await db.rollback()
-        return finance_forms.form_error(str(exc))
+        return invalid(str(exc))
+    if wants_json:
+        return web.json_response({"ok": True})
     return web.HTTPSeeOther("/app/map")
 
 

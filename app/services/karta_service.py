@@ -342,19 +342,6 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
     return data
 
 
-async def technical_contour_options(session: AsyncSession, landlord_id: int) -> list:
-    _, rooms, stairs = _technical_template()
-    data = await technical_map_data(session, landlord_id)
-    labels = {row["contour_id"]: row["litera"] for row in data["rooms"] + data["stairs"] if row["contour_id"]}
-    return [
-        (key, room["floor"], f'{room["plan"]} №{room["number"]}',
-         labels.get(key, data["overrides"].get(key, room["drawingLitera"])))
-        for key, room in rooms.items()
-    ] + [
-        (key, stair["floor"], stair["name"], labels.get(key)) for key, stair in stairs.items()
-    ]
-
-
 async def update_technical_literas(session: AsyncSession, landlord_id: int, contour_ids: list[str], litera: str | None) -> None:
     _, room_ids, stair_ids = _technical_template()
     keys = set(contour_ids)

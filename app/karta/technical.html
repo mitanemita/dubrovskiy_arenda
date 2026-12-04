@@ -29,6 +29,16 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
 .map-list .room button[aria-pressed=true]{background:#e2e8f0}
 .map-header{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .map-header a{font-size:14px;white-space:nowrap;color:#24466b}
+.map-header nav{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px 12px}
+.map-editor{position:sticky;top:env(safe-area-inset-top,0px);z-index:2;display:grid;gap:6px;margin:8px 0;padding:8px 10px;background:#fff;border:1px solid #aebfd8;border-radius:10px}
+.map-editor[hidden],.map-header nav[hidden]{display:none}
+.map-editor button,.map-editor input{min-height:44px}
+.map-editor input{width:9rem}
+.map-editor label{display:flex;align-items:center;gap:6px}
+.map-editor p{margin:0;font-size:13px}
+.map-editor .error{color:#a12727}
+.stage.editing [data-room-id],.stage.editing [data-stair-id]{cursor:pointer}
+.stage.editing :is([data-room-id],[data-stair-id]).edit-picked{fill:#789ffe!important;stroke:#143a86;stroke-width:6;stroke-dasharray:none}
 .map-controls button,.litera-picker select{min-height:44px}
 .map-controls button[aria-pressed=true]{background:#e2ebf5;border-color:#94acc8}
 .map-list .room button{min-height:44px;overflow-wrap:anywhere}
@@ -45,9 +55,23 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
   .map-list{max-height:15rem}
 }
 </style></head><body><main>
-<header class="map-header"><h1>Техническая карта Краснодара</h1><a id="back-to-cabinet" href="/app/map" hidden>В кабинет</a></header>
+<header class="map-header"><h1>Техническая карта Краснодара</h1><nav id="cabinet-nav" aria-label="Карта кабинета" hidden>
+<a id="edit-map" href="/app/map/plan?edit=1">Изменить карту</a>
+<a id="back-to-cabinet" href="/app/map">В кабинет</a>
+</nav></header>
 <noscript><p class="error">В этом просмотре отключены скрипты, поэтому кнопки карты не работают. Откройте страницу в браузере с поддержкой JavaScript.</p></noscript>
 <p id="geometry-warning" class="hint hidden" role="alert"></p>
+<form id="map-editor" class="map-editor" method="post" action="/app/map/settings" aria-label="Переопределение литер" hidden>
+<p id="editor-count" role="status">Нажмите на комнаты или лестницы на карте.</p>
+<div class="toolbar">
+<label for="editor-litera">Литера <input id="editor-litera" name="litera" list="editor-literas" maxlength="32" autocomplete="off"></label>
+<datalist id="editor-literas"></datalist>
+<button type="submit" class="primary" value="assign" disabled>Назначить</button>
+<button type="submit" value="clear" disabled>Снять литеру</button>
+<button type="button" id="editor-reset" disabled>Сбросить выбор</button>
+</div>
+<p id="editor-message" role="status" hidden></p>
+</form>
 <div class="toolbar map-controls">
 <button id="floor1" type="button" aria-pressed="true">1 этаж</button>
 <button id="floor2" type="button" aria-pressed="false">2 этаж</button>
@@ -12279,13 +12303,20 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   const stage = element('stage');
   const svg = stage.querySelector('svg');
   const ns = 'http://www.w3.org/2000/svg';
+  const cabinetPlan = window === window.top && location.pathname === '/app/map/plan';
+  const params = new URLSearchParams(location.search);
+  const editing = cabinetPlan && params.get('edit') === '1';
+  const editorForm = element('map-editor');
+  const editorLitera = element('editor-litera');
+  const picked = new Set();
+  let saving = false;
   let rooms = [];
   let stairs = [];
-  let currentLitera = '';
+  let currentLitera = editing ? literaKey(params.get('litera') || '') : '';
   let currentTarget = null;
   let geometryResults = [];
   const anchors = Object.fromEntries([...stage.querySelectorAll('a[data-k]')].map(a => [a.dataset.k, a.querySelector('polygon').getAttribute('points')]));
-  let floor = 1;
+  let floor = editing && params.get('floor') === '2' ? 2 : 1;
 
   function message(value, isError = false) {
     element('message').textContent = value;
@@ -12817,8 +12848,13 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       for (const name of item.literas) names.set(literaKey(name), name);
     }
     selector.replaceChildren(new Option('Выберите литеру', ''));
-    for (const [key, name] of [...names].sort((a, b) => a[1].localeCompare(b[1], 'ru', {numeric: true}))) {
+    const sortedNames = [...names].sort((a, b) => a[1].localeCompare(b[1], 'ru', {numeric: true}));
+    for (const [key, name] of sortedNames) {
       selector.add(new Option(name, key));
+    }
+    if (editing) {
+      element('editor-literas').replaceChildren(...sortedNames.map(([, name]) => new Option(name)));
+      updateEditor();
     }
     const uncategorized = accountingRooms.filter(room => !room.litera);
     if (uncategorized.length) selector.add(new Option('Записи БД без литеры', noLitera));
@@ -12914,18 +12950,96 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     render();
   }
 
+  function editorMessage(text, error = false) {
+    const status = element('editor-message');
+    status.textContent = text;
+    status.classList.toggle('error', error);
+    status.hidden = !text;
+  }
+
+  function updateEditor() {
+    for (const contour of stage.querySelectorAll('[data-room-id], [data-stair-id]')) {
+      const selected = picked.has(contour.dataset.roomId || contour.dataset.stairId);
+      contour.classList.toggle('edit-picked', selected);
+      contour.setAttribute('aria-pressed', String(selected));
+    }
+    element('editor-count').textContent = picked.size ? 'Выбрано на карте: ' + picked.size
+      : 'Нажмите на комнаты или лестницы на карте.';
+    editorForm.querySelectorAll('button').forEach(button => { button.disabled = saving || !picked.size; });
+  }
+
   function selectMapTarget(target) {
-    const stairTarget = target.closest('[data-stair-id]');
-    if (stairTarget) {
-      const stair = stairs.find(item => item.id === stairTarget.dataset.stairId);
-      if (stair) chooseTarget('stair', stair, {plan: stairTarget.dataset.stairPlan, floor: Number(stairTarget.dataset.stairFloor)});
+    const contour = target.closest('[data-room-id], [data-stair-id]');
+    if (!contour) return;
+    if (editing) {
+      if (saving) return;
+      const id = contour.dataset.roomId || contour.dataset.stairId;
+      if (picked.has(id)) picked.delete(id);
+      else picked.add(id);
+      editorMessage('');
+      updateEditor();
       return;
     }
-    const polygon = target.closest('[data-room-id]');
-    if (polygon) {
-      const room = rooms.find(item => item.id === polygon.dataset.roomId);
-      if (room) chooseTarget('room', room);
+    if (contour.dataset.stairId) {
+      const stair = stairs.find(item => item.id === contour.dataset.stairId);
+      if (stair) chooseTarget('stair', stair, {plan: contour.dataset.stairPlan, floor: Number(contour.dataset.stairFloor)});
+      return;
     }
+    const room = rooms.find(item => item.id === contour.dataset.roomId);
+    if (room) chooseTarget('room', room);
+  }
+
+  if (editing) {
+    stage.classList.add('editing');
+    element('edit-map').hidden = true;
+    element('back-to-cabinet').textContent = 'Готово';
+    editorForm.hidden = false;
+    if (params.get('saved') === '1') editorMessage('Изменения сохранены.');
+    editorLitera.value = params.get('litera') || '';
+    element('editor-reset').onclick = () => {
+      picked.clear();
+      editorMessage('');
+      updateEditor();
+    };
+    editorForm.onsubmit = async event => {
+      event.preventDefault();
+      if (saving || !picked.size) return;
+      const action = event.submitter?.value || 'assign';
+      const litera = editorLitera.value.trim();
+      if (action === 'assign' && !litera) {
+        editorMessage('Введите или выберите литеру.', true);
+        editorLitera.focus();
+        return;
+      }
+      const body = new URLSearchParams({action, litera});
+      for (const id of picked) body.append('contour', id);
+      saving = true;
+      updateEditor();
+      editorMessage('Сохраняем изменения…');
+      let saveError;
+      try {
+        const response = await fetch(editorForm.getAttribute('action'), {
+          method: 'POST', headers: {Accept: 'application/json'}, body,
+        });
+        if (response.redirected) {
+          location.assign(response.url);
+          return;
+        }
+        const result = await response.json().catch(() => ({}));
+        if (response.ok && result.ok) {
+          const next = new URLSearchParams({edit: '1', floor: String(floor), saved: '1'});
+          if (action === 'assign') next.set('litera', litera);
+          location.replace(location.pathname + '?' + next);
+          return;
+        }
+        saveError = result.error;
+      } catch (error) {
+        console.error(error);
+      }
+      editorMessage(saveError || 'Не удалось сохранить изменения. Повторите попытку.', true);
+      saving = false;
+      updateEditor();
+    };
   }
 
   element('litera-view').onchange = event => { currentLitera = event.target.value; currentTarget = null; message(''); render(); };
@@ -12933,7 +13047,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
   stage.addEventListener('keydown', event => {
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectMapTarget(event.target); }
   });
-  element('back-to-cabinet').hidden = window !== window.top || location.pathname !== '/app/map/plan';
+  element('cabinet-nav').hidden = !cabinetPlan;
   element('show-selection').onclick = () => element('title').scrollIntoView({block: 'start'});
   element('floor1').onclick = () => { floor = 1; render(); };
   element('floor2').onclick = () => { floor = 2; render(); };
