@@ -374,6 +374,34 @@ def _technical_litera_summaries(rooms, contour_literas, by_premises, profiles):
             summaries[key]["area_estimated"] = True
     return summaries
 
+def _technical_room_numbers(geometry, contour_literas):
+    groups = defaultdict(list)
+    numbers = {}
+    for room in geometry:
+        if "location" in room:
+            continue
+        contour = room["id"]
+        numbers[contour] = room["number"]
+        if litera := _key(contour_literas.get(contour)):
+            groups[litera].append(room)
+
+    for litera, rooms in groups.items():
+        reserved = {room["number"] for room in rooms}
+        kept = set()
+        next_number = 1
+        # Prefer the room whose original plan matches the current litera.
+        for room in sorted(rooms, key=lambda r: (_key(r["plan"]) != litera, r["floor"], r["id"])):
+            number = room["number"]
+            if number in kept:
+                while next_number in reserved:
+                    next_number += 1
+                numbers[room["id"]] = next_number
+                reserved.add(next_number)
+            else:
+                kept.add(number)
+    return numbers
+
+
 async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
     _, room_ids, stair_ids = _technical_template()
     premises, by_premises = await _krasnodar_premises(session, landlord_id, include_unassigned=True)
@@ -446,6 +474,7 @@ async def technical_map_data(session: AsyncSession, landlord_id: int) -> dict:
         for field, value in source.map_details.items():
             if field in LITERA_FIELDS and value:
                 parameters.setdefault(field, value)
+    data["room_numbers"] = _technical_room_numbers(data.get("geometry", room_ids.values()), contour_literas)
     data["litera_summaries"] = _technical_litera_summaries(
         data["rooms"], contour_literas, by_premises, data["litera_profiles"],
     )

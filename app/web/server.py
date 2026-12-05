@@ -228,7 +228,8 @@ async def map_litera(request):
             continue
         key = karta_service._key(litera)
         names.setdefault(key, litera)
-        label = f"№{contour['number']} · {contour['floor']} этаж"
+        number = data["room_numbers"][contour_id]
+        label = f"№{number} · {contour['floor']} этаж"
         if room:
             shown.add(room["id"])
         if room and room["area"] is not None:

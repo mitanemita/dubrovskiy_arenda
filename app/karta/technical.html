@@ -11699,7 +11699,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       const labels=[];
       for(const item of part.filter(v=>v.kind==='room')) {
         const p=node('polygon',{points:item.geometry.points,fill:options.colorFor?.(item.room) || '#e2e8f0',stroke:'#596a80','stroke-width':3,'stroke-linejoin':'round','data-room-id':item.room.id});
-        const text='№'+item.room.number;
+        const text='№'+item.room.displayNumber;
         const title=node('title');title.textContent='Помещение '+text+' · '+floor+' этаж';p.appendChild(title);
         if(onRoomClick) {p.style.cursor='pointer';p.addEventListener('click',()=>onRoomClick(item.room));}
         // Mirror drawMap: constrain every room to its physical building, then
@@ -11745,7 +11745,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       }
       container.appendChild(image);
     }
-    if(missingRooms.length) {const hint=document.createElement('p');hint.textContent='Нет контура для помещений: '+missingRooms.map(r=>r.plan+' №'+r.number+' ('+r.floor+' этаж)').join(', ')+'.';container.appendChild(hint);}
+    if(missingRooms.length) {const hint=document.createElement('p');hint.textContent='Нет контура для помещений: '+missingRooms.map(r=>'№'+r.displayNumber+' ('+r.floor+' этаж)').join(', ')+'.';container.appendChild(hint);}
     return {components:parts,missingRooms};
   }
   root.renderDynamicPlans=renderDynamicPlans;
@@ -11848,7 +11848,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     if (stored) for (const room of geometry) {
       shapes[room.plan + ':' + room.floor].rooms[String(room.number)] = room.shape;
     }
-    const contours = new Map(geometry.map(room => [room.id, room]));
+    const roomGeometry = geometry.map(room => ({...room, displayNumber: data.room_numbers?.[room.id] ?? room.number}));
+    const contours = new Map(roomGeometry.map(room => [room.id, room]));
     const roomData = new Map();
     accountingRooms = data.rooms.map(record => {
       const room = contours.get(record.contour_id);
@@ -11861,7 +11862,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     });
     const stairData = new Map(data.stairs.map(record => [record.contour_id, record]));
     const overrides = data.overrides || {};
-    rooms = geometry.map(room => {
+    rooms = roomGeometry.map(room => {
       if (roomData.has(room.id)) return roomData.get(room.id);
       const litera = overrides[room.id];
       return withAssignments(room, {litera, status: litera ? literaSummaries[literaKey(litera)]?.status : null});
@@ -11953,7 +11954,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
         center[0] - halfWidth < box.x + box.width + 3 &&
         center[1] + halfHeight > box.y - 3 && center[1] - halfHeight < box.y + box.height + 3);
     };
-    const short = String(room.number);
+    const short = String(room.displayNumber);
     const full = textOverride || (room.litera ? short + ' · ' + room.litera : short);
     for (const [text, high, low] of [[full, 30, 24], [short, 30, 5]]) {
       for (let size = high; size >= low; size--) {
@@ -12176,7 +12177,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
 
   function roomName(room) {
     if (!room.plan) return room.label || 'Помещение';
-    return 'Помещение №' + room.number;
+    return 'Помещение №' + room.displayNumber;
   }
 
   function roomArea(room) {
@@ -12352,7 +12353,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       .sort(compareRooms);
     const drawn = (litera ? rooms.filter(belongs) : item?.plan ? [item] : [])
       .sort((a, b) => a.floor - b.floor ||
-        a.plan.localeCompare(b.plan, 'ru', {numeric: true}) || a.number - b.number);
+        a.displayNumber - b.displayNumber || a.plan.localeCompare(b.plan, 'ru', {numeric: true}));
     const summary = literaSummaries[currentLitera];
     renderAreaSummary(element('litera-summary'), litera, summary);
     renderDetails(item, currentTarget?.kind);
