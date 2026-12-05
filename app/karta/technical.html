@@ -11699,10 +11699,8 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       const labels=[];
       for(const item of part.filter(v=>v.kind==='room')) {
         const p=node('polygon',{points:item.geometry.points,fill:options.colorFor?.(item.room) || '#e2e8f0',stroke:'#596a80','stroke-width':3,'stroke-linejoin':'round','data-room-id':item.room.id});
-        const duplicate = chosen.some(other => other.kind === 'room' && other.room.id !== item.room.id &&
-          other.floor === item.floor && other.room.number === item.room.number);
-        const text=(duplicate ? item.room.plan+' ' : '')+'№'+item.room.number;
-        const t=node('title');t.textContent='Помещение '+item.room.number+' · участок '+item.room.plan;p.appendChild(t);
+        const text='№'+item.room.number;
+        const title=node('title');title.textContent='Помещение '+text+' · '+floor+' этаж';p.appendChild(title);
         if(onRoomClick) {p.style.cursor='pointer';p.addEventListener('click',()=>onRoomClick(item.room));}
         // Mirror drawMap: constrain every room to its physical building, then
         // subtract excluded anchors even if both are in this same component.
@@ -12178,9 +12176,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
 
   function roomName(room) {
     if (!room.plan) return room.label || 'Помещение';
-    const duplicate = room.litera && rooms.some(other => other.id !== room.id && other.floor === room.floor &&
-      other.number === room.number && literaKey(other.litera) === literaKey(room.litera));
-    return 'Помещение №' + room.number + (duplicate ? ' (' + room.plan + ')' : '');
+    return 'Помещение №' + room.number;
   }
 
   function roomArea(room) {
@@ -12222,11 +12218,11 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     const heading = document.createElement('h3');
     heading.textContent = kind === 'room' ? roomName(item) : stairTitle(item);
     card.append(heading);
-    const rows = [['Литера', item.litera || 'Без литеры']];
+    const roomOnPlan = kind === 'room' && item.plan;
+    const rows = roomOnPlan ? [['Этаж', String(item.floor)]] : [['Литера', item.litera || 'Без литеры']];
     if (kind === 'room') {
       const area = roomArea(item);
       rows.unshift(item.literaRecord ? ['Площадь по записи литеры', area[1]] : area);
-      if (item.plan && item.accountRecord) rows.push(['Название в справочнике', item.label]);
     }
     if (kind === 'room' && item.plan && !item.accountRecord) {
       const notice = document.createElement('p');
@@ -12234,7 +12230,7 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       notice.textContent = 'К этому контуру не привязано помещение из справочника.';
       card.append(notice);
     }
-    if (item.accountRecord || !item.plan) card.append(statusBadge(item));
+    if (!roomOnPlan) card.append(statusBadge(item));
     rows.push(
       ...(item.siteUnassigned ? [['Площадка в БД', 'Не назначена']] : []),
       ...(kind === 'room' && item.accountRecord ?
@@ -12242,7 +12238,9 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
       ...(item.accountRecord ? [
         ['Адрес', item.address],
         ['Готовность', Object.hasOwn(readiness, item.readiness) && readiness[item.readiness]],
-        [item.litera ? 'Статус литеры' : 'Статус аренды', statuses[mapStatus(item)].label],
+        ...(!roomOnPlan || !item.litera ? [
+          [item.litera ? 'Статус литеры' : 'Статус аренды', statuses[mapStatus(item)].label],
+        ] : []),
       ] : []),
     );
     rows.push(...literaFields.filter(([field]) => item.mapReference?.[field])
