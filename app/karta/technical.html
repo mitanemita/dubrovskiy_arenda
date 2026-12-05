@@ -10,6 +10,7 @@ h1{font-size:22px;margin:0 0 8px}h2{font-size:18px}p{line-height:1.4}button,inpu
 .map-structure{fill:none;stroke:#475569;stroke-width:2;pointer-events:none}.structure-label{fill:#14243c;font-size:12px;font-weight:700;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:#edf1f5;stroke-width:3;pointer-events:none}
 .structure-background{fill:transparent;stroke:none;pointer-events:all}
 .architectural-detail{fill:none;stroke:#35455b;stroke-width:3;stroke-linecap:square;stroke-linejoin:round;pointer-events:none}.architectural-detail-casing{fill:none;stroke:#fff;stroke-width:6;stroke-linecap:square;stroke-linejoin:round;pointer-events:none}
+.litera-outline{fill:none;stroke:#596d83;stroke-width:6;stroke-linejoin:round;pointer-events:none}
 .dynamic-plan-heading{margin:8px 0 0;font-weight:600}.plan-zoom{justify-self:start;padding:5px 9px}.dynamic-plan-image{border:1px solid #dce2eb;border-radius:8px}#geometry-warning{color:#a82121}
 .legend{display:flex;gap:6px 14px;flex-wrap:wrap;list-style:none;padding:0;margin:12px 0;font-size:13px}
 .legend li,.room-status{display:inline-flex;align-items:center;gap:5px}
@@ -12129,6 +12130,17 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     }
     // Opaque room fills go above every footprint, including neighboring stair fills.
     for (const [parent, layer] of [...roomLayers, ...labelLayers]) parent.appendChild(layer);
+    for (const [index, result] of geometryResults.entries()) {
+      const outlines = svgElement('g', {class: 'generated-layer'});
+      for (const litera of result.literas) {
+        for (const part of litera.components) {
+          if (part.path) outlines.appendChild(svgElement('path', {
+            d: part.path, class: 'litera-outline', 'data-litera': litera.key,
+          }));
+        }
+      }
+      svg.querySelector('g.f' + (index + 1)).appendChild(outlines);
+    }
     // Architectural marks live at fixed map coordinates, independent of the
     // current litera assignments. They must never intercept room/stair clicks.
     for (const [planFloor, details] of Object.entries(architecture)) {
