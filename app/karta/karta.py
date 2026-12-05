@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Интерактивная карта базы: данные литер -> HTML без исполняемого JS.
 
-Источник правды — JSON внутри страницы:
+Данные для отрисовки передаются в JSON внутри страницы:
     <script type="application/json" id="karta-data">[...]</script>
 Из него собирается всё, что зависит от данных:
   * инфо-блоки между <!--info--> и <!--/info-->;
@@ -19,11 +19,8 @@
 Только стандартная библиотека Python 3.9+.
 
     python3 karta.py show   FILE [ЛИТЕРА]
-    python3 karta.py set    FILE ЛИТЕРА поле=значение ...
-    python3 karta.py render FILE
     python3 karta.py check  FILE            # проверка: цвет = арендатор/готовность
     python3 karta.py export FILE data.json
-    python3 karta.py import FILE data.json
 """
 from __future__ import annotations
 
@@ -225,6 +222,14 @@ def render_info(item: dict, floor: int) -> str:
             name = f"Помещение {n}" + (f" ({'; '.join(extra)})" if extra else "")
             lis.append(f"<li><span>{_e(name)}</span><span>{_num(_dec(r.get('area')) or Decimal(0), 2)} м²</span></li>")
         out.append('<ul class="rooms">' + "".join(lis) + "</ul>")
+    if item.get("db_rooms"):
+        out.append('<h3>Помещения в учёте</h3><ul class="rooms">')
+        for room in item["db_rooms"]:
+            area = _dec(room["area"])
+            occupancy = room["tenants"] or ("Занято" if room["occupied"] else "Свободно")
+            area_text = f"{_num(area, 2)} м² · " if area is not None else ""
+            out.append(f'<li><span>{_e(room["label"])}</span><span>{_e(area_text + occupancy)}</span></li>')
+        out.append("</ul>")
     for f in ("state", "comm", "doors", "purpose", "look"):
         if item.get(f) not in (None, ""):
             out.append(_row(f, ROW_LABEL[f], item[f]))
@@ -421,24 +426,12 @@ def main(argv: list[str]) -> int:
         for it in data:
             if not rest or it["id"] == rest[0]:
                 print(summary(it), end="\n\n")
-    elif cmd == "set":
-        lit, kv = rest[0], {}
-        for a in rest[1:]:
-            k, _, v = a.partition("=")
-            kv[k] = v
-        it = update(data, lit, **kv)
-        _write(path, apply(html, data))
-        print(summary(it))
-    elif cmd == "render":
-        _write(path, apply(html, data))
     elif cmd == "check":
         bad = check(data)
         print("\n".join(bad) if bad else "OK: цвет всех литер соответствует данным")
         return 1 if bad else 0
     elif cmd == "export":
         _write(rest[0], json.dumps(data, ensure_ascii=False, indent=1))
-    elif cmd == "import":
-        _write(path, apply(html, json.loads(_read(rest[0]))))
     else:
         print(__doc__)
         return 1

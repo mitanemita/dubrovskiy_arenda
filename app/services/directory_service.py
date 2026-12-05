@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import LeaseStatus, OrgType
 from app.db.models import Landlord, Lease, Meter, Premises, PropertySite, Tenant
+from app.services.notification_service import close_lease_reminders
 
 # Реквизиты арендодателя, правимые через бота: поле -> (подпись, тип валидации)
 LANDLORD_FIELDS: dict[str, str] = {
@@ -135,6 +136,12 @@ async def active_occupants(session: AsyncSession, landlord_id: int) -> dict[int,
     result: dict[int, list[str]] = {}
     for pid, name in rows:
         result.setdefault(pid, []).append(name)
+    if result:
+        scope_rooms = (await session.execute(select(Premises.id, Premises.lease_scope_id).where(
+            Premises.landlord_id == landlord_id, Premises.lease_scope_id.in_(tuple(result)),
+        ))).all()
+        for room_id, scope_id in scope_rooms:
+            result[room_id] = list(dict.fromkeys([*result.get(room_id, []), *result[scope_id]]))
     return result
 
 
@@ -176,6 +183,31 @@ async def list_tenants(session: AsyncSession, landlord_id: int) -> list[Tenant]:
 
 
 # --- Договоры --------------------------------------------------------------
+def validate_lease_end(end_date: date | None, start_date: date) -> None:
+    if end_date is not None and end_date < start_date:
+        raise ValueError("Дата окончания должна быть не раньше начала договора.")
+
+
+async def set_lease_end(session: AsyncSession, lease: Lease, end_date: date | None) -> None:
+    validate_lease_end(end_date, lease.start_date or lease.contract_date)
+    if end_date != lease.end_date:
+        lease.end_date = end_date
+        lease.end_reminded_for = None
+        await close_lease_reminders(session, lease.id)
+
+
+async def end_expired_leases(session: AsyncSession, leases: list[Lease], today: date) -> int:
+    expired = [lease for lease in leases if lease.status == LeaseStatus.active
+               and lease.end_date is not None and lease.end_date < today]
+    for lease in expired:
+        lease.status = LeaseStatus.ended
+    if expired:
+        await session.flush()
+        for premises_id in sorted({lease.premises_id for lease in expired}):
+            await _sync_occupancy(session, premises_id)
+    return len(expired)
+
+
 async def create_lease(
     session: AsyncSession,
     *,
@@ -186,9 +218,11 @@ async def create_lease(
     rent_amount: Decimal,
     payment_day: int = 5,
     litera: str | None = None,
+    end_date: date | None = None,
 ) -> Lease:
     """Создаёт договор. litera — литера помещения, указанная при добавлении арендатора:
     записывается в помещение (заменяет прежнюю)."""
+    validate_lease_end(end_date, contract_date)
     contract_no = contract_no.strip()
     if not contract_no:
         raise ValueError("Номер договора не может быть пустым.")
@@ -202,6 +236,7 @@ async def create_lease(
         premises_id=premises_id,
         contract_no=contract_no,
         contract_date=contract_date,
+        end_date=end_date,
         rent_amount=rent_amount,
         payment_day=payment_day,
         status=LeaseStatus.active,
@@ -213,6 +248,10 @@ async def create_lease(
         premises.is_occupied = True
         if litera:
             premises.litera = litera
+            if premises.map_contour_id:
+                from app.services.karta_service import sync_directory_room
+
+                await sync_directory_room(session, premises)
     return lease
 
 
@@ -272,6 +311,7 @@ async def delete_lease(session: AsyncSession, lease_id: int) -> bool:
     lease = await session.get(Lease, lease_id)
     if lease is None:
         return False
+    await close_lease_reminders(session, lease.id)
     premises_id = lease.premises_id
     await session.delete(lease)
     await session.flush()
@@ -352,7 +392,9 @@ async def update_tenant_field(session: AsyncSession, tenant_id: int, field: str,
     return tenant
 
 
-async def update_premises_field(session: AsyncSession, premises_id: int, field: str, value: str) -> Premises:
+async def update_premises_field(
+    session: AsyncSession, premises_id: int, field: str, value: str, *, sync_map: bool = True,
+) -> Premises:
     if field not in PREMISES_FIELDS:
         raise ValueError(f"Недопустимое поле: {field}")
     value = value.strip()
@@ -365,6 +407,10 @@ async def update_premises_field(session: AsyncSession, premises_id: int, field: 
         premises.label = value
     elif field == "litera":
         premises.litera = normalize_litera(value)
+        if sync_map and premises.map_contour_id:
+            from app.services.karta_service import sync_directory_room
+
+            await sync_directory_room(session, premises)
     elif field == "site":
         name = " ".join(value.split())
         if len(name) > 120:
@@ -400,13 +446,16 @@ async def update_premises_field(session: AsyncSession, premises_id: int, field: 
     elif field == "area":
         if not value:
             premises.area = None
+            premises.area_estimated = False
         else:
             try:
                 area = Decimal(value.replace(",", "."))
             except Exception as exc:  # noqa: BLE001
                 raise ValueError("Площадь должна быть числом.") from exc
-            if area <= 0:
+            if not area.is_finite() or area <= 0:
                 raise ValueError("Площадь должна быть больше нуля.")
+            if area != premises.area:
+                premises.area_estimated = False
             premises.area = area
     return premises
 

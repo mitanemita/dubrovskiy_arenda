@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import NotifChannel
 from app.services import notification_dispatch
-from app.services.task_service import TASK_NOTIF_TYPE
+from app.services.notification_service import CABINET_NOTICE_TYPES
 from app.utils.logger import logger
 
 
@@ -20,10 +20,9 @@ class Sender(Protocol):
 async def dispatch_telegram(session: AsyncSession, send: Sender) -> dict:
     """Отправляет все очередные TG-уведомления. Возвращает статистику."""
     stats = {"sent": 0, "failed": 0}
-    # Напоминания по задачам (task_reminder) в чат не шлём — они копятся как
-    # «входящие» и показываются в разделе «Задачи».
+    # Напоминания по задачам и договорам видны во входящих кабинета.
     pending = await notification_dispatch.get_pending(
-        session, NotifChannel.telegram, exclude_types={TASK_NOTIF_TYPE}
+        session, NotifChannel.telegram, exclude_types=CABINET_NOTICE_TYPES
     )
 
     for notif in pending:

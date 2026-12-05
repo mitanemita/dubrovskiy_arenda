@@ -16,7 +16,7 @@ die() { printf '\n\033[31m❌ %s\033[0m\n' "$*" >&2; exit 1; }
 
 command -v docker >/dev/null || die "Docker не установлен."
 docker info >/dev/null 2>&1 || die "Docker не запущен (на Mac: open -a Docker, подождать и повторить)."
-[ -f .env ] || die "Нет файла .env (скопируйте: cp .env.example .env и заполните)."
+[ -f .env ] || die "Нет файла .env. Восстановите настройки окружения на сервере."
 
 say "Скачиваю обновления с GitHub (ветка $BRANCH)"
 git fetch origin --prune
@@ -78,5 +78,4 @@ if docker compose ps --status running --services 2>/dev/null | grep -qx bot; the
     *"@$GIT_COMMIT "*) printf '\n\033[32m✅ Запущена актуальная версия: %s\033[0m\n' "$running" ;;
     *) die "Бот запущен, но версия не совпала (в боте: «${running:-нет ответа}», ожидалась $GIT_COMMIT). Логи: docker compose logs --tail 50 bot" ;;
   esac
-  echo "В Telegram: /version — должно быть то же самое."
 fi

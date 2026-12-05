@@ -15,11 +15,14 @@ from sqlalchemy import (
     DateTime,
     Enum as SAEnum,
     ForeignKey,
+    ForeignKeyConstraint,
     Integer,
+    JSON,
     Numeric,
     String,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -101,6 +104,20 @@ class User(TimestampMixin, Base):
     landlord: Mapped[Landlord] = relationship(back_populates="users")
 
 
+class WebAccessKey(Base):
+    """Текущий личный ключ, привязанный к рабочему аккаунту."""
+
+    __tablename__ = "web_access_keys"
+    __table_args__ = (UniqueConstraint("key_digest", name="uq_web_access_keys_digest"),)
+
+    employee_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    key_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    chat_id: Mapped[int | None] = mapped_column(BigInteger)
+    command_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    key_message_id: Mapped[int | None] = mapped_column(BigInteger)
+
+
+
 # --------------------------------------------------------------------------- #
 #  Помещения, арендаторы, договоры
 # --------------------------------------------------------------------------- #
@@ -121,6 +138,16 @@ class Premises(TimestampMixin, Base):
 
     __tablename__ = "premises"
 
+    __table_args__ = (
+        UniqueConstraint("landlord_id", "map_contour_id", name="uq_premises_landlord_map_contour"),
+    )
+
+    map_contour_id: Mapped[str | None] = mapped_column(String(64))
+    map_details: Mapped[dict | None] = mapped_column(JSON)
+    lease_scope_id: Mapped[int | None] = mapped_column(
+        ForeignKey("premises.id", name="fk_premises_lease_scope", ondelete="SET NULL"),
+    )
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
     label: Mapped[str] = mapped_column(Text, nullable=False)   # название/№
@@ -129,6 +156,7 @@ class Premises(TimestampMixin, Base):
     site_id: Mapped[int | None] = mapped_column(ForeignKey("property_sites.id", ondelete="SET NULL"))
     address: Mapped[str | None] = mapped_column(Text)          # товарный адрес
     area: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))  # м²
+    area_estimated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
     asking_rate: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))  # предполагаемая ставка, ₽/м²
     readiness: Mapped[str | None] = mapped_column(String(16))  # готовность/тип; None — не указана
     # Занятость объекта, ведётся вручную и не зависит от наличия арендатора/договора.
@@ -137,6 +165,32 @@ class Premises(TimestampMixin, Base):
     landlord: Mapped[Landlord] = relationship(back_populates="premises")
     meters: Mapped[list[Meter]] = relationship(back_populates="premises", cascade="all, delete-orphan")
     leases: Mapped[list[Lease]] = relationship(back_populates="premises")
+
+
+class MapLitera(TimestampMixin, Base):
+    """Параметры литеры на технической карте."""
+
+    __tablename__ = "map_literas"
+
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    name: Mapped[str] = mapped_column(String(32), nullable=False)
+    parameters: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+
+class MapSpace(TimestampMixin, Base):
+    """Геометрия и назначение физического помещения или лестничной площадки."""
+
+    __tablename__ = "map_spaces"
+    __table_args__ = (
+        ForeignKeyConstraint(["landlord_id", "litera_key"], ["map_literas.landlord_id", "map_literas.key"],
+                             name="fk_map_space_litera"),
+    )
+
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), primary_key=True)
+    contour_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    litera_key: Mapped[str | None] = mapped_column(String(128))
+    drawing: Mapped[dict] = mapped_column(JSON, nullable=False)
 
 
 class Tenant(TimestampMixin, Base):
@@ -176,6 +230,7 @@ class Lease(TimestampMixin, Base):
     )
     start_date: Mapped[date | None] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date)
+    end_reminded_for: Mapped[date | None] = mapped_column(Date)
     status: Mapped[enums.LeaseStatus] = mapped_column(
         _enum(enums.LeaseStatus, "lease_status"), nullable=False, default=enums.LeaseStatus.active
     )
@@ -382,6 +437,7 @@ class Notification(TimestampMixin, Base):
     related_charge_id: Mapped[int | None] = mapped_column(ForeignKey("charges.id", ondelete="SET NULL"))
     related_payment_id: Mapped[int | None] = mapped_column(ForeignKey("payments.id", ondelete="SET NULL"))
     related_task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
+    related_lease_id: Mapped[int | None] = mapped_column(ForeignKey("leases.id", ondelete="SET NULL"))
     status: Mapped[enums.NotifStatus] = mapped_column(
         _enum(enums.NotifStatus, "notif_status"), nullable=False, default=enums.NotifStatus.queued
     )

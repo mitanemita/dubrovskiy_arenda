@@ -12,7 +12,9 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.db.base import async_session_factory
+from app.db.enums import UserRole
 from app.db.models import User
+from app.services.landlord_service import get_default_landlord_id
 
 DENIED_TEXT = "⛔ Доступ запрещён. Обратитесь к администратору."
 
@@ -26,6 +28,18 @@ async def is_allowed(tg_id: int) -> bool:
             select(User.id).where(User.tg_id == tg_id, User.is_active.is_(True))
         )
         return result.scalar_one_or_none() is not None
+
+
+async def landlord_id(session, tg_id: int) -> int | None:
+    owner = await session.scalar(select(User.landlord_id).where(User.tg_id == tg_id))
+    return owner if owner is not None else await get_default_landlord_id(session)
+
+
+async def is_admin(session, tg_id: int) -> bool:
+    if tg_id in get_settings().admin_ids:
+        return True
+    role = await session.scalar(select(User.role).where(User.tg_id == tg_id, User.is_active.is_(True)))
+    return role in (UserRole.owner, UserRole.admin)
 
 
 class AccessMiddleware(BaseMiddleware):

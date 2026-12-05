@@ -1,48 +1,30 @@
-"""Запуск Telegram-бота: polling + планировщик + фоновая доставка уведомлений из очереди."""
+"""Запуск кабинета, планировщика и бота для входа."""
 from __future__ import annotations
 
 import asyncio
+from urllib.parse import urlsplit
 
-from aiogram import BaseMiddleware, Bot, Dispatcher
+from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.storage.base import StorageKey
-from aiogram.types import ErrorEvent
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import Command, CommandStart
+from aiogram.types import BotCommand, ErrorEvent, Message
+from aiogram.methods import DeleteMessage
+from sqlalchemy import select
 
-from app.bot import karta_web, notifier
-from app.bot.access import AccessMiddleware
-from app.bot.handlers import router
-from app.bot.handlers_admin import router as admin_router
-from app.bot.handlers_directory import router as directory_router
+from app.bot import karta_web
+from app.bot.access import AccessMiddleware, is_admin, is_allowed, landlord_id
 from app.config import get_settings
 from app.db.base import async_session_factory
+from app.db.models import User
 from app.scheduler.runner import build_scheduler
+from app.services.karta_link import base_url
 from app.utils.logger import logger
 from app.version import version_line
-
-# Интервал проверки очереди TG-уведомлений, сек
-DISPATCH_INTERVAL = 15
-
-
-class FSMCleanupMiddleware(BaseMiddleware):
-    """Удаляет сообщение пользователя, если оно было вводом внутри мастера (FSM).
-
-    В связке с мастерами «в одном сообщении» (wiz_show) это убирает спам:
-    и подсказки бота (правятся на месте), и введённые пользователем значения.
-    """
-
-    async def __call__(self, handler, event, data):
-        state = data.get("state")
-        active = bool(state and await state.get_state())
-        result = await handler(event, data)
-        if active:
-            try:
-                await event.delete()
-            except Exception:
-                pass
-        return result
-
+from app.web.auth import Auth
+from app.web.keys import issue_key, record_messages
+from app.web.server import mount
 
 def build_bot() -> Bot:
     return Bot(
@@ -51,27 +33,47 @@ def build_bot() -> Bot:
     )
 
 
-async def _dispatch_loop(bot: Bot) -> None:
-    """Периодически отправляет очередные TG-уведомления."""
-    async def _send(chat_id: int, text: str) -> None:
-        await bot.send_message(chat_id, text)
+def build_dispatcher(auth: Auth | None) -> Dispatcher:
+    dp = Dispatcher(disable_fsm=True)
+    router = Router()
+    router.message.filter(F.chat.type == "private")
+    router.message.middleware(AccessMiddleware())
+    key_lock = asyncio.Lock()
 
-    while True:
-        try:
+    @router.message(Command("webkey"))
+    async def create_web_key(message: Message) -> None:
+        if auth is None:
+            await message.answer("Кабинет сейчас недоступен.")
+            return
+        if message.from_user is None:
+            return
+        employee_id = message.from_user.id
+        async with key_lock:
             async with async_session_factory() as session:
-                tg_stats = await notifier.dispatch_telegram(session, _send)
+                key = await issue_key(session, employee_id)
+                issued = await message.answer(
+                    f"Личный ключ для входа в кабинет: <code>{key}</code>\n"
+                    "Скопируйте его в поле «Ключ доступа». Ключ действует для одного входа. "
+                    "При новом входе предыдущий сеанс этого аккаунта завершится."
+                )
+                await record_messages(session, key, message.chat.id, message.message_id, issued.message_id)
                 await session.commit()
-                if any(tg_stats.values()):
-                    logger.info("TG-уведомления: %s", tg_stats)
-        except Exception:
-            logger.exception("Ошибка цикла доставки уведомлений")
-        await asyncio.sleep(DISPATCH_INTERVAL)
+
+    @router.message(CommandStart())
+    async def start_help(message: Message) -> None:
+        await message.answer("Чтобы получить личный ключ для веб-кабинета, отправьте /webkey.")
+
+    @router.error()
+    async def on_error(event: ErrorEvent) -> None:
+        logger.error("Ошибка обработки команды входа", exc_info=event.exception)
+        if event.update.message is not None:
+            await event.update.message.answer("Не удалось выполнить команду. Попробуйте ещё раз.")
+
+    dp.include_router(router)
+    return dp
 
 
 async def run() -> None:
-    """Точка входа бота (polling + планировщик + фоновая доставка)."""
-    # Идемпотентная первичная инициализация: арендодатель + владельцы + настройки.
-    # Гарантирует, что разделы бота не падают с «Нет арендодателя» на чистой БД.
     try:
         from app.scripts.bootstrap import bootstrap
 
@@ -79,56 +81,56 @@ async def run() -> None:
     except Exception:
         logger.exception("Не удалось выполнить первичную инициализацию (bootstrap)")
 
-    bot = build_bot()
-    dp = Dispatcher()
-    # Доступ проверяется до фильтров и хендлеров — и для сообщений, и для кнопок.
-    dp.message.outer_middleware(AccessMiddleware())
-    dp.callback_query.outer_middleware(AccessMiddleware())
-    dp.message.middleware(FSMCleanupMiddleware())
-    dp.include_router(router)
-    dp.include_router(admin_router)
-    dp.include_router(directory_router)
-
-    @dp.error()
-    async def on_error(event: ErrorEvent) -> None:
-        """Глобальный обработчик: логируем ошибку и не оставляем чат «немым».
-
-        Сбрасываем зависшее FSM-состояние и сообщаем пользователю, чтобы бот
-        всегда отвечал, даже если конкретный хендлер упал.
-        """
-        logger.exception("Необработанная ошибка в хендлере: %s", event.exception)
-        upd = event.update
-        msg = upd.message or (upd.callback_query.message if upd.callback_query else None)
-        frm = upd.message.from_user if upd.message else (
-            upd.callback_query.from_user if upd.callback_query else None
-        )
-        if msg is None or frm is None:
-            return
-        try:
-            key = StorageKey(bot_id=bot.id, chat_id=msg.chat.id, user_id=frm.id)
-            await FSMContext(storage=dp.storage, key=key).clear()
-        except Exception:
-            logger.exception("Не удалось сбросить состояние после ошибки")
-        try:
-            await msg.answer("⚠️ Произошла ошибка. Действие отменено, попробуйте снова: /start")
-        except Exception:
-            logger.exception("Не удалось уведомить пользователя об ошибке")
-
-    # Планировщик: начисления 1-го числа, ежедневно — пеня и напоминания по задачам.
+    auth = None
     scheduler = build_scheduler()
-    scheduler.start()
-    dispatch_task = asyncio.create_task(_dispatch_loop(bot))
-    karta_runner = await karta_web.start()  # None, если PUBLIC_BASE_URL не задан
-    logger.info("Бот и планировщик запущены (polling), версия: %s", version_line())
-    try:
-        # drop_pending_updates — чистим backlog (в т.ч. после сбоя/двойного запуска).
-        await dp.start_polling(bot, drop_pending_updates=True)
-    finally:
-        scheduler.shutdown(wait=False)
-        dispatch_task.cancel()
-        if karta_runner is not None:
-            await karta_runner.cleanup()
-        await bot.session.close()
+    web_runner = None
+    async with build_bot().context() as bot:
+        try:
+            public_url = base_url()
+            if get_settings().web_enabled:
+                parts = urlsplit(public_url or "")
+                local = parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1"}
+                valid_origin = parts.hostname and not (parts.path or parts.query or parts.fragment)
+                if valid_origin and (parts.scheme == "https" or local):
+                    auth = Auth()
+                    web_app = karta_web.build_app()
+                    username = (await bot.get_me()).username
+
+                    async def operator_id(session, employee_id):
+                        return await session.scalar(select(User.id).where(User.tg_id == employee_id))
+
+                    async def cleanup_key_messages(chat_id, *message_ids):
+                        async def remove(message_id):
+                            try:
+                                await bot(DeleteMessage(chat_id=chat_id, message_id=message_id), request_timeout=5)
+                            except TelegramAPIError:
+                                logger.info("Telegram не удалил сообщение выдачи веб-ключа.")
+
+                        await asyncio.gather(*(remove(message_id) for message_id in message_ids if message_id))
+
+                    mount(web_app, auth, public_url, is_allowed=is_allowed, landlord_id=landlord_id,
+                          operator_id=operator_id, is_admin=is_admin, key_url=f"https://t.me/{username}" if username else "",
+                          cleanup_key_messages=cleanup_key_messages)
+                    web_runner = await karta_web.start(web_app)
+                    if web_runner is None:
+                        auth = None
+                else:
+                    logger.error("Для кабинета задайте PUBLIC_BASE_URL с HTTPS или HTTP на localhost")
+
+            try:
+                await bot.set_my_commands([BotCommand(command="webkey", description="Получить ключ доступа")])
+            except Exception:
+                logger.warning("Не удалось обновить список команд бота", exc_info=True)
+            scheduler.start()
+            logger.info("Веб-кабинет, планировщик и бот входа, версия: %s", version_line())
+            dp = build_dispatcher(auth)
+            await dp.start_polling(bot, allowed_updates=["message"], drop_pending_updates=True,
+                                   close_bot_session=False)
+        finally:
+            if scheduler.running:
+                scheduler.shutdown(wait=False)
+            if web_runner is not None:
+                await web_runner.cleanup()
 
 
 if __name__ == "__main__":
