@@ -11488,16 +11488,20 @@ function build({rooms,stairs,shapes,anchors,floor,normalize=defaultKey}){
     const members=entities.filter(e=>e.members.has(key)),others=entities.filter(e=>!e.members.has(key));
     const owned=union(members.flatMap(e=>e.paths)),blockers=union(others.flatMap(e=>e.paths));
     const roomPaths=union(members.filter(e=>e.kind==='room').flatMap(e=>e.paths));
-    const possible=[];
+    const possible=[],roomSeams=[];
     for(let i=0;i<members.length;i++)for(let j=i+1;j<members.length;j++){
-      const a=members[i],b=members[j],gap=a.anchor===b.anchor&&a.kind==='room'&&b.kind==='room'?8:24;
+      const a=members[i],b=members[j],bothRooms=a.kind==='room'&&b.kind==='room';
+      const gap=a.anchor===b.anchor&&bothRooms?8:24;
       if(!bboxClose(a.bbox,b.bbox,gap)||!anchorAdjacent(a.anchor,b.anchor,a.kind==='stair'||b.kind==='stair'))continue;
       const candidate=bridges(a.segs,b.segs,gap,4);
       if(!candidate.length)continue;
       // Reject bridge fragments cut off from either room by a foreign feature.
       // This avoids orphan polygons and protrusions into blocked corridors.
       for(const part of components(subtract(union(candidate),blockers))){
-        if(hasArea(intersect(part._paths,a.paths))&&hasArea(intersect(part._paths,b.paths)))possible.push(...part._paths);
+        if(hasArea(intersect(part._paths,a.paths))&&hasArea(intersect(part._paths,b.paths))){
+          possible.push(...part._paths);
+          if(bothRooms)roomSeams.push(...part._paths);
+        }
       }
     }
     let joined=owned;
@@ -11513,7 +11517,9 @@ function build({rooms,stairs,shapes,anchors,floor,normalize=defaultKey}){
       delete part._paths;part.roomIds.sort();part.stairIds.sort();
     }
     parts.sort((a,b)=>{const [x,y]=a.rings[0][0],[xx,yy]=b.rings[0][0];return y-yy||x-xx});
-    literas.push({key,name,floor,components:parts});
+    // Wall gaps join the room outlines only. Their polygons never receive a fill.
+    const outlines=components(union([...roomPaths,...roomSeams])).map(part=>part.path);
+    literas.push({key,name,floor,components:parts,outlines});
   }
   return {literas,issues};
 }
@@ -12133,9 +12139,9 @@ const api=module.exports; global.LiteraGeometry=api; if(outerModule)outerModule.
     for (const [index, result] of geometryResults.entries()) {
       const outlines = svgElement('g', {class: 'generated-layer'});
       for (const litera of result.literas) {
-        for (const part of litera.components) {
-          if (part.path) outlines.appendChild(svgElement('path', {
-            d: part.path, class: 'litera-outline', 'data-litera': litera.key,
+        for (const path of litera.outlines) {
+          outlines.appendChild(svgElement('path', {
+            d: path, class: 'litera-outline', 'data-litera': litera.key,
           }));
         }
       }
