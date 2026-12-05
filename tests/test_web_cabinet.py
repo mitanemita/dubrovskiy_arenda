@@ -537,3 +537,25 @@ def test_map_reconciliation_checks_all_literas_without_splitting_aggregate_recor
         {"запись": 25, "литера": "И4", "площадь": "72.80", "контуры_литеры": ["room-113", "room-114"]},
     ]
     assert spaces[1].litera_key == "И5" and rooms[1].map_contour_id is None
+
+
+async def test_map_room_numbers_are_unique_after_a_litera_assignment(web_session):
+    from app.services import karta_service
+
+    db = web_session
+    owner = Landlord(name="Нумерация", inn="7234567891", type=OrgType.ooo)
+    db.add(owner)
+    await db.flush()
+    contours = ["room-112", "room-113", "room-114", "room-115"]
+    await karta_service.update_technical_literas(db, owner.id, contours, "И5")
+    await db.commit()
+
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert [data["room_numbers"][cid] for cid in contours] == [1, 3, 2, 4]
+    geometry = {room["id"]: room for room in data["geometry"]}
+    assert [geometry[cid]["number"] for cid in contours] == [1, 1, 2, 1]
+
+    await karta_service.update_technical_literas(db, owner.id, ["room-113"], None)
+    await db.commit()
+    data = await karta_service.technical_map_data(db, owner.id)
+    assert [data["room_numbers"][cid] for cid in contours] == [1, 1, 2, 3]
