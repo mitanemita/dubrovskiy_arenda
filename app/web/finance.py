@@ -6,10 +6,12 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import web
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.config import get_settings
 from app.db.enums import ExpenseCategory
-from app.db.models import Meter, Premises, StandaloneReceipt
+from app.db.models import FinanceSubmission, Meter, Premises, StandaloneReceipt
 from app.services import billing_service, directory_service, expense_service, reading_service
 from app.web.pages import alphabetical, e, page
 
@@ -25,9 +27,12 @@ def today():
     return datetime.now(ZoneInfo(get_settings().timezone)).date()
 
 
-def expense_form(period):
+def expense_form(request, period):
     options = "".join(f'<option value="{category.value}">{label}</option>' for category, label in sorted(EXPENSES.items(), key=lambda item: alphabetical(item[1])))
-    return f"""<form method="post" action="/app/finance/expense">
+    action = "/app/finance/expense"
+    submission = request["new_submission"](action)
+    return f"""<form method="post" action="{action}">
+<input type="hidden" name="submission" value="{submission}">
 <div class="grid"><label>Категория<select name="category">{options}</select></label>
 <label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
 <label>Сумма, ₽<input name="amount" inputmode="decimal" required></label></div>
@@ -64,6 +69,20 @@ def form_error(text):
                 signed_in=True, status=422)
 
 
+async def claim_submission(request, data):
+    token = str(data.get("submission", ""))
+    if not request["valid_submission"](token):
+        raise ValueError("Форма устарела. Откройте её заново.")
+    db = request["db"]
+    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+    statement = insert(FinanceSubmission).values(token=token, landlord_id=request["landlord"])
+    claimed = await db.scalar(statement.on_conflict_do_nothing(
+        index_elements=[FinanceSubmission.token],
+    ).returning(FinanceSubmission.token))
+    if claimed is None:
+        raise ValueError("Эта форма уже отправлена.")
+
+
 async def save_expense(request):
     data = await request.post()
     try:
@@ -73,6 +92,7 @@ async def save_expense(request):
             raise ValueError("Введите положительную сумму и комментарий до 500 символов.")
         if data.get("category") not in {category.value for category in EXPENSES}:
             raise ValueError("Выберите категорию расхода.")
+        await claim_submission(request, data)
     except ValueError as exc:
         return form_error(str(exc))
     db = request["db"]
@@ -114,13 +134,16 @@ async def save_reading(request):
 
 async def forms(request, period):
     meters = await directory_service.list_meters(request["db"], request["landlord"])
-    return f"""<details class="panel"><summary>Добавить расход</summary>{expense_form(period)}</details>
+    return f"""<details class="panel"><summary>Добавить расход</summary>{expense_form(request, period)}</details>
 <details class="panel"><summary>Внести показания</summary>{reading_form(period, meters)}</details>
-<details class="panel"><summary>Поступление без договора</summary>{receipt_form(period)}</details>"""
+<details class="panel"><summary>Поступление без договора</summary>{receipt_form(request, period)}</details>"""
 
 
-def receipt_form(period):
-    return f"""<form method="post" action="/app/finance/receipt">
+def receipt_form(request, period):
+    action = "/app/finance/receipt"
+    submission = request["new_submission"](action)
+    return f"""<form method="post" action="{action}">
+<input type="hidden" name="submission" value="{submission}">
 <div class="grid"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
 <label>Сумма, ₽<input name="amount" inputmode="decimal" required></label></div>
 <button>Записать поступление</button></form>"""
@@ -132,6 +155,7 @@ async def save_receipt(request):
         period, amount = entry(data)
         if amount <= 0:
             raise ValueError("Введите положительную сумму.")
+        await claim_submission(request, data)
     except ValueError as exc:
         return form_error(str(exc))
     db = request["db"]

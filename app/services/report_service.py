@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import ChargeType, LeaseStatus, PaymentStatus
-from app.db.models import Charge, Lease, Meter, MeterReading, Payment, PaymentAllocation, Premises, StandaloneReceipt, Tenant
+from app.db.models import Charge, Lease, Meter, MeterReading, Payment, PaymentAllocation, Premises, PropertySite, StandaloneReceipt, Tenant
 from app.services.billing_service import period_start
 
 
@@ -119,6 +119,7 @@ async def monthly_summary(session: AsyncSession, landlord_id: int, period: date)
         "income": Decimal(str(income)) + Decimal(str(standalone)) + Decimal(str(unallocated)),
         "unallocated_income": Decimal(str(unallocated)),
         "standalone_income": Decimal(str(standalone)),
+        "allocated_income": Decimal(str(income)),
         "expense": Decimal(str(expense)),
         "electricity": Decimal(str(elec)),
         "debtors": sum(row["debt"] > 0 for row in status["rows"]),
@@ -128,18 +129,21 @@ async def monthly_summary(session: AsyncSession, landlord_id: int, period: date)
 
 
 async def payments_by_premises(session: AsyncSession, landlord_id: int, period: date) -> list[dict]:
-    """Оплачено по начислениям периода в разрезе помещений (как «Доход» в сводке)."""
+    """Оплачено по начислениям периода, с отдельной строкой для каждого помещения."""
     result = await session.execute(
-        select(Premises.label, func.sum(Charge.paid_amount))
+        select(Premises.id, Premises.label, Premises.litera, PropertySite.name, func.sum(Charge.paid_amount))
         .join(Lease, Lease.premises_id == Premises.id)
         .join(Charge, Charge.lease_id == Lease.id)
+        .outerjoin(PropertySite, PropertySite.id == Premises.site_id)
         .where(Premises.landlord_id == landlord_id, Charge.period == period_start(period))
-        .group_by(Premises.label)
-        .order_by(Premises.label)
+        .group_by(Premises.id, Premises.label, Premises.litera, PropertySite.name)
+        .having(func.sum(Charge.paid_amount) > 0)
+        .order_by(Premises.label, Premises.id)
     )
     return [
-        {"premises": label, "confirmed_total": Decimal(str(total))}
-        for label, total in result.all() if total and total > 0
+        {"premises_id": room_id, "premises": label, "litera": litera, "site": site,
+         "confirmed_total": Decimal(str(total))}
+        for room_id, label, litera, site, total in result
     ]
 
 

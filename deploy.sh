@@ -71,8 +71,20 @@ docker compose up -d --build --remove-orphans ${1+"$@"}
 say "Состояние сервисов"
 docker compose ps
 
-# Если бот запущен — убеждаемся, что в нём именно этот коммит
-if docker compose ps --status running --services 2>/dev/null | grep -qx bot; then
+# При полном запуске или явном выборе bot проверяем, что сервис работает.
+# Для запуска только db/migrate проверка новой сборки бота не нужна.
+check_bot=true
+for service in "$@"; do
+  case "$service" in
+    db|migrate) check_bot=false ;;
+    bot) check_bot=true; break ;;
+  esac
+done
+if "$check_bot"; then
+  running_services="$(docker compose ps --status running --services)" \
+    || die "Не удалось проверить сервисы после обновления."
+  printf '%s\n' "$running_services" | grep -qx bot \
+    || die "Бот не запустился. Логи: docker compose logs --tail 50 bot"
   running="$(docker compose exec -T bot python -c 'from app.version import version_line; print(version_line())' 2>/dev/null || true)"
   case "$running" in
     *"@$GIT_COMMIT "*) printf '\n\033[32m✅ Запущена актуальная версия: %s\033[0m\n' "$running" ;;

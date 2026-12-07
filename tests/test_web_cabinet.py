@@ -1,4 +1,5 @@
 """Проверка рабочих маршрутов кабинета на временной базе."""
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -8,6 +9,7 @@ import re
 
 from multidict import MultiDict
 
+import pytest
 import pytest_asyncio
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -16,7 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import get_settings
 from app.db.enums import ChargeType, ExpenseCategory, NotifChannel, NotifStatus, OrgType, TaskStatus
-from app.db.models import Adjustment, Charge, Expense, Landlord, Lease, Payment, Premises, PropertySite, StandaloneReceipt, Task
+from app.db.models import Adjustment, Charge, Expense, Landlord, Lease, Notification, Payment, PaymentAllocation, Premises, PropertySite, StandaloneReceipt, Task
 from app.services import directory_service, notification_service
 from app.web import server
 from app.web.auth import Auth, COOKIE
@@ -561,6 +563,12 @@ async def test_map_room_numbers_are_unique_after_a_litera_assignment(web_session
     assert [data["room_numbers"][cid] for cid in contours] == [1, 1, 2, 3]
 
 
+def submission_key(html, route):
+    forms = re.findall(r"<form\b.*?</form>", html, re.DOTALL)
+    form = next(item for item in forms if f'action="{route}"' in item)
+    return re.search(r'name="submission" value="([^"]+)"', form)[1]
+
+
 @pytest_asyncio.fixture
 async def operator_cabinet(web_session, monkeypatch):
     session = web_session
@@ -671,14 +679,19 @@ async def test_cabinet_electricity_receipt_expense_correction_and_reset(operator
     electric = await session.scalar(select(Charge).where(Charge.lease_id == lease.id, Charge.type == ChargeType.electricity))
     assert (electric.period, electric.paid_amount, electric.amount) == (period, Decimal("40"), Decimal("40"))
 
-    receipt = await client.post("/app/finance/receipt", data={"month": "2025-02", "amount": "25"},
+    finance_url = "/app/finance?month=2025-02"
+    finance_html = await (await client.get(finance_url)).text()
+    receipt_key = submission_key(finance_html, "/app/finance/receipt")
+    receipt = await client.post("/app/finance/receipt",
+                                data={"month": "2025-02", "amount": "25", "submission": receipt_key},
                                 allow_redirects=False)
     assert receipt.status == 303
     receipt_query = select(StandaloneReceipt).where(StandaloneReceipt.landlord_id == owner_id)
     assert (await session.scalar(receipt_query)).amount == Decimal("25")
 
+    expense_key = submission_key(finance_html, "/app/finance/expense")
     expense = await client.post("/app/finance/expense",
-                                data={"month": "2025-02", "amount": "7", "category": "other"},
+                                data={"month": "2025-02", "amount": "7", "category": "other", "submission": expense_key},
                                 allow_redirects=False)
     assert expense.status == 303
     record = await session.scalar(select(Expense).where(Expense.landlord_id == owner_id))
@@ -738,3 +751,141 @@ async def test_cabinet_task_history_and_read_reminders_are_scoped(operator_cabin
     history = await (await client.get("/app/tasks?view=done")).text()
     assert "Сделать сверку" in history and "Старая задача" in history
     assert "12.01.2025" in history and finished_at.strftime("%d.%m.%Y") in history
+
+
+@pytest.mark.parametrize("kind,model", [("receipt", StandaloneReceipt), ("expense", Expense)])
+async def test_manual_finance_form_is_idempotent(operator_cabinet, monkeypatch, kind, model):
+    client, session, owner_id, _ = operator_cabinet
+    monkeypatch.setattr(server, "async_session_factory",
+                        async_sessionmaker(session.bind, expire_on_commit=False, autoflush=False))
+    page_url = "/app/finance?month=2025-02"
+    path = f"/app/finance/{kind}"
+    html = await (await client.get(page_url)).text()
+    other_path = "/app/finance/expense" if kind == "receipt" else "/app/finance/receipt"
+    data = {"month": "2025-02", "amount": "25", "category": "other"}
+    async def post(form):
+        return await client.post(path, data=form, allow_redirects=False)
+
+    assert (await post({**data, "submission": submission_key(html, other_path)})).status == 422
+
+    original = {**data, "submission": submission_key(html, path)}
+    if session.get_bind().dialect.name == "postgresql":
+        first, repeat = await asyncio.gather(post(original), post(original))
+        assert sorted((first.status, repeat.status)) == [303, 422]
+    else:
+        assert (await post(original)).status == 303
+        assert (await post(original)).status == 422
+
+    new_html = await (await client.get(page_url)).text()
+    assert (await post({**data, "submission": submission_key(new_html, path)})).status == 303
+    amounts = (await session.scalars(select(model.amount).where(model.landlord_id == owner_id))).all()
+    assert amounts == [Decimal("25"), Decimal("25")]
+
+
+async def test_finance_form_can_retry_after_failed_commit(operator_cabinet, monkeypatch):
+    client, session, owner_id, _ = operator_cabinet
+    path = "/app/finance/expense"
+    html = await (await client.get("/app/finance?month=2025-02")).text()
+    submissions = async_sessionmaker(session.bind, expire_on_commit=False, autoflush=False)
+
+    @asynccontextmanager
+    async def fail_commit():
+        async with submissions() as db:
+            async def fail():
+                await db.flush()
+                raise RuntimeError("искусственный сбой до COMMIT")
+            db.commit = fail
+            yield db
+
+    data = {"month": "2025-02", "amount": "25", "category": "other", "submission": submission_key(html, path)}
+    monkeypatch.setattr(server, "async_session_factory", fail_commit)
+    assert (await client.post(path, data=data, allow_redirects=False)).status == 500
+    monkeypatch.setattr(server, "async_session_factory", submissions)
+    assert (await client.post(path, data=data, allow_redirects=False)).status == 303
+    assert (await client.post(path, data=data, allow_redirects=False)).status == 422
+    amounts = (await session.scalars(select(Expense.amount).where(Expense.landlord_id == owner_id))).all()
+    assert amounts == [Decimal("25")]
+
+
+async def test_cabinet_reconciles_income_and_preserves_other_month_on_reset(operator_cabinet):
+    from app.services import billing_service, payment_service, report_service
+
+    client, db, owner_id, _ = operator_cabinet
+    january, february, march = (date(2025, month, 1) for month in (1, 2, 3))
+    charges = []
+    for i, litera in enumerate(("Н1", "Н2"), 1):
+        room = await directory_service.create_premises(db, landlord_id=owner_id, label="Склад", litera=litera)
+        tenant = await directory_service.create_tenant(db, landlord_id=owner_id, name=f"Арендатор {i}",
+                                                      type=OrgType.ooo, inn=f"500000000{i}")
+        await db.flush()
+        lease = await directory_service.create_lease(
+            db, tenant_id=tenant.id, premises_id=room.id, contract_no=f"Отчёт-{i}",
+            contract_date=january, rent_amount=Decimal("100"),
+        )
+        await db.flush()
+        january_rent = await billing_service.create_rent_charge(db, lease, january)
+        february_rent = await billing_service.create_rent_charge(db, lease, february)
+        await db.flush()
+        charges.append((lease, january_rent, february_rent))
+    payments = []
+    for (lease, _, _), chosen_month, amount in zip(charges, (february, march), ("250", "230")):
+        payment = await payment_service.register_payment(db, lease.id, Decimal(amount), payment_date=march)
+        payment.period = chosen_month
+        await db.flush()
+        await payment_service.confirm_payment(db, payment, None, march)
+        payments.append(payment)
+    db.add(StandaloneReceipt(landlord_id=owner_id, period=february, amount=Decimal("60"), payment_date=march))
+    await db.commit()
+
+    html = await (await client.get("/app/finance?month=2025-02")).text()
+    assert "лит. Н1 · Склад" in html and "лит. Н2 · Склад" in html
+    assert "<dt>По начислениям</dt><dd>200.00 ₽</dd>" in html
+    assert "<dt>Без договора</dt><dd>60.00 ₽</dd>" in html
+    assert "<dt>Нераспределённые</dt><dd>50.00 ₽</dd>" in html
+    assert "Поступления<strong>310.00 ₽" in html
+
+    settings_html = await (await client.get("/app/settings")).text()
+    key = submission_key(settings_html, "/app/settings/reset")
+    response = await client.post("/app/settings/reset", allow_redirects=False, data={
+        "scope": "month", "month": "2025-02", "confirmation": "СБРОС", "submission": key,
+    })
+    assert response.status == 303
+    assert [payment.amount for payment in payments] == [Decimal("100"), Decimal("130")]
+    for payment, (_, january_charge, february_charge) in zip(payments, charges):
+        allocations = (await db.scalars(select(PaymentAllocation).where(PaymentAllocation.payment_id == payment.id))).all()
+        assert [(part.charge_id, part.amount) for part in allocations] == [(january_charge.id, Decimal("100"))]
+        assert january_charge.paid_amount == 100 and february_charge.paid_amount == 0
+    assert (await report_service.monthly_summary(db, owner_id, january))["income"] == 200
+    assert (await report_service.monthly_summary(db, owner_id, february))["income"] == 0
+    assert (await report_service.monthly_summary(db, owner_id, march))["unallocated_income"] == 30
+
+
+async def test_monthly_missing_readings_reminder_is_visible_once(operator_cabinet):
+    from app.scheduler.jobs import generate_period_charges
+
+    client, db, owner_id, _ = operator_cabinet
+    period = date(2025, 2, 1)
+    room = await directory_service.create_premises(db, landlord_id=owner_id, label="Склад")
+    tenant = await directory_service.create_tenant(db, landlord_id=owner_id, name="Арендатор",
+                                                  type=OrgType.ooo, inn="7000000001")
+    await db.flush()
+    await directory_service.create_meter(db, premises_id=room.id, label="Счётчик")
+    await directory_service.create_lease(db, tenant_id=tenant.id, premises_id=room.id, contract_no="Замер",
+                                         contract_date=date(2025, 1, 1), rent_amount=Decimal("100"))
+    await db.commit()
+
+    await generate_period_charges(db, period)
+    await db.commit()
+    notice_query = select(Notification).where(Notification.landlord_id == owner_id,
+                                              Notification.type == notification_service.MISSING_READINGS_TYPE)
+    notice = (await db.scalars(notice_query)).one()
+    inbox = "/app/tasks/inbox"
+    html = await (await client.get(inbox)).text()
+    assert "Нет показаний счётчика" in html and "02.2025" in html
+    response = await client.post(f"{inbox}/{notice.id}", allow_redirects=False)
+    assert response.status == 303 and response.headers["Location"] == "/app/finance?month=2025-02"
+
+    await generate_period_charges(db, period)
+    await db.commit()
+    assert (await db.scalars(notice_query)).one().status == NotifStatus.sent
+    assert "Нет показаний счётчика" not in await (await client.get(inbox)).text()

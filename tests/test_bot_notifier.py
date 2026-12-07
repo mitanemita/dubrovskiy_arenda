@@ -42,7 +42,7 @@ async def test_dispatch_plain_notification(session, env):
 
     await notification_service.enqueue(
         session, landlord_id=env["landlord"].id, channel=NotifChannel.telegram,
-        type="missing_readings", subject="Нет показаний", body="Внесите показания",
+        type="general_notice", subject="Служебное сообщение", body="Проверьте настройки",
     )
     await session.flush()
 
@@ -52,7 +52,7 @@ async def test_dispatch_plain_notification(session, env):
 
     assert stats["sent"] == 1
     assert fake.calls[0]["chat_id"] == 555001
-    assert "Нет показаний" in fake.calls[0]["text"]
+    assert "Служебное сообщение" in fake.calls[0]["text"]
 
 
 async def test_task_reminder_not_pushed_to_chat(session, env):

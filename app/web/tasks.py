@@ -5,8 +5,8 @@ from aiohttp import web
 from sqlalchemy import select
 
 from app.db.enums import TaskPriority, TaskStatus
-from app.db.models import Lease, Notification, Task, Tenant
-from app.services.notification_service import cabinet_notice
+from app.db.models import Charge, Lease, Notification, Task, Tenant
+from app.services.notification_service import MISSING_READINGS_TYPE, cabinet_notice
 from app.services import task_service
 from app.web.finance import today
 from app.web.pages import e, page
@@ -70,10 +70,17 @@ async def index(request):
     return render_tasks(items, done=done, unread=unread)
 
 
+def notice_body(notice):
+    body = notice.body or ""
+    if notice.type == MISSING_READINGS_TYPE:
+        return body.replace("Внесите показания через бота", "Внесите показания в кабинете")
+    return body
+
+
 async def inbox(request):
     rows = await task_service.list_task_notifications(request["db"], request["landlord"])
     items = "".join(
-        f'''<article class="panel"><h2>{e(row.subject)}</h2><p>{e(row.body)}</p>
+        f'''<article class="panel"><h2>{e(row.subject)}</h2><p>{e(notice_body(row))}</p>
 <form method="post" action="/app/tasks/inbox/{row.id}"><button>Открыть и отметить прочитанным</button></form></article>'''
         for row in rows
     )
@@ -208,12 +215,18 @@ async def read_one(request):
     if row is None:
         raise web.HTTPNotFound()
     target = "/app/tasks/inbox"
-    if row.related_task_id:
+    if row.type == MISSING_READINGS_TYPE:
+        target = "/app/finance"
+        if row.related_charge_id:
+            period = await db.scalar(select(Charge.period).where(Charge.id == row.related_charge_id))
+            if period:
+                target += f"?month={period:%Y-%m}"
+    elif row.related_task_id:
         task_id = await db.scalar(select(Task.id).where(Task.id == row.related_task_id,
                                                         Task.landlord_id == request["landlord"]))
         if task_id:
             target = f"/app/tasks/{task_id}"
-    if row.related_lease_id:
+    elif row.related_lease_id:
         lease_id = await db.scalar(select(Lease.id).join(Tenant).where(
             Lease.id == row.related_lease_id, Tenant.landlord_id == request["landlord"],
         ))

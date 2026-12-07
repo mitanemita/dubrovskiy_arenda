@@ -89,7 +89,7 @@ async def test_bot_is_only_for_private_sign_in(allow_only_111, monkeypatch):
         await dispatcher.feed_update(bot, update("/webkey"))
         issue.assert_awaited_once_with(session, 111)
         session.commit.assert_awaited_once()
-        assert auth.user(signed_in) == 111
+        assert auth.user(signed_in) is None
         record_messages.assert_awaited_once_with(session, "dr_personal-test-key", 111, 1, 2)
         answer.assert_awaited_once()
         assert "dr_personal-test-key" in answer.await_args.args[0]
