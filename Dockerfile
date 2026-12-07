@@ -12,7 +12,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-# Версия сборки (передаёт deploy.sh) — видна в /version и в логах бота
+# Версия сборки (передаёт deploy.sh) — видна в логах бота
 ARG GIT_COMMIT=unknown
 ARG GIT_BRANCH=unknown
 ARG BUILD_DATE=unknown

@@ -1,6 +1,6 @@
 """Проверка рабочих маршрутов кабинета на временной базе."""
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 import json
 import os
@@ -15,9 +15,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import get_settings
-from app.db.enums import ExpenseCategory, OrgType
-from app.db.models import Adjustment, Charge, Expense, Landlord, Payment, Task
-from app.services import directory_service
+from app.db.enums import ChargeType, ExpenseCategory, NotifChannel, NotifStatus, OrgType, TaskStatus
+from app.db.models import Adjustment, Charge, Expense, Landlord, Lease, Payment, Premises, PropertySite, StandaloneReceipt, Task
+from app.services import directory_service, notification_service
 from app.web import server
 from app.web.auth import Auth, COOKIE
 from app.web.keys import issue_key, record_messages
@@ -559,3 +559,182 @@ async def test_map_room_numbers_are_unique_after_a_litera_assignment(web_session
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
     assert [data["room_numbers"][cid] for cid in contours] == [1, 1, 2, 3]
+
+
+@pytest_asyncio.fixture
+async def operator_cabinet(web_session, monkeypatch):
+    session = web_session
+    owner = Landlord(name="Площадка оператора", inn="1000000000", type=OrgType.ooo)
+    other = Landlord(name="Другая площадка", inn="2000000000", type=OrgType.ooo)
+    session.add_all((owner, other))
+    await session.flush()
+    employee_id = 880001
+    key = await issue_key(session, employee_id)
+    await session.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+
+    async def allow(tg_id):
+        return tg_id == employee_id
+
+    async def landlord_id(db, tg_id):
+        return owner.id
+
+    async def operator_id(db, tg_id):
+        return None
+
+    async def is_admin(db, tg_id):
+        return True
+
+    monkeypatch.setattr(server, "async_session_factory", factory)
+    app = web.Application()
+    server.mount(app, Auth(), "http://localhost", is_allowed=allow, landlord_id=landlord_id,
+                 operator_id=operator_id, is_admin=is_admin)
+    async with TestClient(TestServer(app), headers={"Origin": "http://localhost"}) as client:
+        response = await client.post("/app/login", data={"access_key": key}, allow_redirects=False)
+        assert response.status == 303 and COOKIE in response.cookies
+        yield client, session, owner.id, other.id
+
+
+async def test_cabinet_directory_preserves_lease_when_moving_site(operator_cabinet):
+    client, session, owner_id, other_id = operator_cabinet
+    index = "/app/directory"
+    empty = await client.get(index)
+    assert empty.status == 200
+    empty_html = await empty.text()
+    assert "Помещения · 0" in empty_html and "/app/directory/premises/new" in empty_html
+
+    room = await directory_service.create_premises(session, landlord_id=owner_id,
+                                                   label="Склад <запад>", litera="К6")
+    free_room = await directory_service.create_premises(session, landlord_id=owner_id, label="Свободный")
+    foreign = await directory_service.create_premises(session, landlord_id=other_id, label="Чужой")
+    tenant = await directory_service.create_tenant(session, landlord_id=owner_id, name="Арендатор",
+                                                  type=OrgType.ooo, inn="1000000001")
+    await session.flush()
+    lease = await directory_service.create_lease(
+        session, tenant_id=tenant.id, premises_id=room.id, contract_no="Перенос",
+        contract_date=date(2025, 1, 1), rent_amount=Decimal("1500"),
+    )
+    await session.commit()
+
+    room_path = f"{index}/premises/{room.id}"
+    free_path = f"{index}/premises/{free_room.id}"
+    occupied = await (await client.get(f"{index}?occupancy=occupied")).text()
+    assert room_path in occupied and free_path not in occupied
+    assert "Склад &lt;запад&gt;" in occupied and "Арендатор" in occupied and "Занято" in occupied
+    free = await (await client.get(f"{index}?occupancy=free")).text()
+    assert free_path in free and room_path not in free
+    assert (await client.get(room_path)).status == 200
+    assert (await client.get(f"{index}/premises/{foreign.id}")).status == 404
+
+    lease_path = f"{index}/leases/{lease.id}"
+    rejected = await client.post(lease_path, data={"premises_id": str(foreign.id),
+                                 "rent_amount": "1500", "payment_day": "5"}, allow_redirects=False)
+    assert rejected.status == 404
+    for site, contour in (("Краснодар", "room-1"), ("Вторая площадка", "")):
+        saved = await client.post(room_path, data={
+            "label": room.label, "litera": "К6", "site": site,
+            "readiness": "notready", "map_contour_id": contour,
+        }, allow_redirects=False)
+        assert saved.status == 303
+        current = await session.get(Premises, room.id, populate_existing=True)
+        assert (await session.get(PropertySite, current.site_id)).name == site
+        assert current.map_contour_id == (contour or None)
+        assert current.readiness == "notready" and current.is_occupied
+    current_lease = await session.get(Lease, lease.id, populate_existing=True)
+    assert (current_lease.premises_id, current_lease.rent_amount) == (room.id, Decimal("1500"))
+
+
+async def test_cabinet_electricity_receipt_expense_correction_and_reset(operator_cabinet):
+    client, session, owner_id, _ = operator_cabinet
+    period = date(2025, 2, 1)
+    room = await directory_service.create_premises(session, landlord_id=owner_id, label="Склад")
+    tenant = await directory_service.create_tenant(session, landlord_id=owner_id, name="Арендатор",
+                                                  type=OrgType.ooo, inn="1000000002")
+    await session.flush()
+    lease = await directory_service.create_lease(
+        session, tenant_id=tenant.id, premises_id=room.id, contract_no="Электричество",
+        contract_date=date(2025, 1, 1), rent_amount=Decimal("1000"),
+    )
+    await session.commit()
+
+    path = f"/app/finance/contracts/{lease.id}"
+    html = await (await client.get(f"{path}?month=2025-02")).text()
+    forms = re.findall(r"<form\b.*?</form>", html, re.DOTALL)
+    form = next(item for item in forms if 'value="electricity"' in item)
+    key = re.search(r'name="submission" value="([^"]+)"', form)[1]
+    paid = await client.post(path, data={"operation": "electricity", "month": "2025-02",
+                                         "amount": "40", "submission": key}, allow_redirects=False)
+    assert paid.status == 303
+    electric = await session.scalar(select(Charge).where(Charge.lease_id == lease.id, Charge.type == ChargeType.electricity))
+    assert (electric.period, electric.paid_amount, electric.amount) == (period, Decimal("40"), Decimal("40"))
+
+    receipt = await client.post("/app/finance/receipt", data={"month": "2025-02", "amount": "25"},
+                                allow_redirects=False)
+    assert receipt.status == 303
+    receipt_query = select(StandaloneReceipt).where(StandaloneReceipt.landlord_id == owner_id)
+    assert (await session.scalar(receipt_query)).amount == Decimal("25")
+
+    expense = await client.post("/app/finance/expense",
+                                data={"month": "2025-02", "amount": "7", "category": "other"},
+                                allow_redirects=False)
+    assert expense.status == 303
+    record = await session.scalar(select(Expense).where(Expense.landlord_id == owner_id))
+    correction_path = f"/app/finance/correct/expense/{record.id}"
+    correction_html = await (await client.get(correction_path)).text()
+    assert "02.2025" in correction_html
+    correction = await client.post(correction_path, data={"previous": "7", "amount": "5", "reason": "Сверка"},
+                                   allow_redirects=False)
+    assert correction.status == 303 and correction.headers["Location"] == "/app/finance?month=2025-02"
+    adjustment = await session.scalar(select(Adjustment).where(Adjustment.landlord_id == owner_id))
+    assert adjustment.entity_id == record.id and adjustment.reason == "Сверка"
+    assert record.amount == Decimal("5")
+
+    settings_html = await (await client.get("/app/settings")).text()
+    reset_key = re.search(r'name="submission" value="([^"]+)"', settings_html)[1]
+    data = {"confirmation": "СБРОС", "scope": "month", "month": "2025-02", "submission": reset_key}
+    reset_path = "/app/settings/reset"
+    rejected = await client.post(reset_path, data={**data, "confirmation": "нет"}, allow_redirects=False)
+    assert rejected.status == 422 and await session.scalar(receipt_query) is not None
+    reset = await client.post(reset_path, data=data, allow_redirects=False)
+    assert reset.status == 303 and await session.scalar(receipt_query) is None
+    assert electric.paid_amount == 0 and record.amount == Decimal("5")
+    assert (await client.post(reset_path, data=data, allow_redirects=False)).status == 422
+
+
+async def test_cabinet_task_history_and_read_reminders_are_scoped(operator_cabinet):
+    client, session, owner_id, other_id = operator_cabinet
+    created = await client.post("/app/tasks", data={"title": "Сделать сверку", "priority": "high"},
+                                allow_redirects=False)
+    assert created.status == 303
+    task = await session.scalar(select(Task).where(Task.landlord_id == owner_id))
+    legacy = Task(landlord_id=owner_id, title="Старая задача", status=TaskStatus.done,
+                  updated_at=datetime(2025, 1, 12, 12, tzinfo=timezone.utc))
+    session.add(legacy)
+    own = await notification_service.enqueue(session, landlord_id=owner_id, channel=NotifChannel.telegram,
+                                             type="task_reminder", subject="Наше напоминание",
+                                             related_task_id=task.id)
+    foreign = await notification_service.enqueue(session, landlord_id=other_id, channel=NotifChannel.telegram,
+                                                 type="task_reminder", subject="Чужое напоминание")
+    await session.commit()
+
+    inbox = "/app/tasks/inbox"
+    html = await (await client.get(inbox)).text()
+    assert "Наше напоминание" in html and "Чужое напоминание" not in html
+    assert (await client.post(f"{inbox}/{foreign.id}", allow_redirects=False)).status == 404
+    read = await client.post(f"{inbox}/{own.id}", allow_redirects=False)
+    assert read.status == 303 and read.headers["Location"] == f"/app/tasks/{task.id}"
+    assert (await client.post(inbox, allow_redirects=False)).status == 303
+    assert own.status == NotifStatus.sent and foreign.status == NotifStatus.queued
+
+    action = f"/app/tasks/{task.id}/action"
+    assert (await client.post(action, data={"action": "done"}, allow_redirects=False)).status == 303
+    finished_at = task.completed_at
+    assert finished_at is not None
+    assert (await client.post(action, data={"action": "done"}, allow_redirects=False)).status == 303
+    assert task.completed_at == finished_at
+    history = await (await client.get("/app/tasks?view=done")).text()
+    assert "Сделать сверку" in history and "Старая задача" in history
+    assert "12.01.2025" in history and finished_at.strftime("%d.%m.%Y") in history
