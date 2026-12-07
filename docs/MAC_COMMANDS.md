@@ -46,7 +46,7 @@ open -a Docker
 docker info --format '{{.ServerVersion}}'
 ```
 
-Запустить бота, API и базу:
+Запустить кабинет, бота входа и базу.
 ```bash
 docker compose up -d db migrate bot
 ```
@@ -56,7 +56,8 @@ docker compose up -d db migrate bot
 docker compose ps
 ```
 
-В Telegram напишите тестовому боту `/menu`.
+Откройте кабинет по адресу `PUBLIC_BASE_URL` с путём `/app/`.
+Отправьте `/webkey` в личном чате с тестовым ботом и введите ключ.
 
 ---
 
@@ -101,27 +102,22 @@ docker compose down && osascript -e 'quit app "Docker"'
 
 ## 4. Обновление до новой версии
 
-Docker должен быть запущен (раздел 2). Одна команда делает всё: переключает на ветку
-`main`, скачивает последнюю версию с GitHub, пересобирает, применяет миграции базы и
-проверяет, что запущен именно свежий коммит:
-```bash
-./deploy.sh db migrate bot
-```
-В конце должно быть `✅ Запущена актуальная версия: … main@<коммит> …`.
+При запущенном Docker сначала [сверьте историю работающей версии](../AGENTS.md).
+Для подтверждённой ветки `web-cabinet` используйте следующую команду.
 
-Проверить версию в Telegram — команда боту:
-```text
-/version
+```bash
+DEPLOY_BRANCH=web-cabinet ./deploy.sh db migrate bot
 ```
+
+Сверьте в выводе скрипта ветку и SHA запущенной сборки.
 
 Проверить версию из Терминала:
 ```bash
 docker compose exec bot python -c "from app.version import version_line; print(version_line())"
 ```
 
-> Актуальная версия всегда в ветке **`main`**. Вручную переключать ветки не нужно —
-> `deploy.sh` сделает это сам. Если скрипт пишет «есть изменённые файлы» — кто-то правил
-> файлы проекта в папке; отменить эти правки: `git stash`, затем снова `./deploy.sh …`.
+При изменённых файлах скрипт останавливается. Сохраните локальные изменения
+и проверьте историю целевой ветки перед повторным запуском.
 
 ---
 
@@ -198,8 +194,6 @@ docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"' < back
 
 Откройте раздел **Карта** в веб-кабинете запущенного приложения. Площади и готовность редактируются в карточке помещения.
 
-В Telegram карта доступна через **Учёт и финансы → Карта базы**.
-
 ---
 
 ## 9. Настройки (`.env`)
@@ -226,8 +220,8 @@ docker compose up -d db migrate bot
 | Запустить бота | `docker compose up -d db migrate bot` |
 | Статус | `docker compose ps` |
 | Логи бота | `docker compose logs -f --tail 100 bot` |
-| Обновить до актуальной | `./deploy.sh db migrate bot` |
-| Какая версия запущена | `/version` в боте |
+| Обновить подтверждённую ветку кабинета | `DEPLOY_BRANCH=web-cabinet ./deploy.sh db migrate bot` |
+| Какая версия запущена | Команда проверки в [разделе 4](#4-обновление-до-новой-версии) |
 | Перезапустить бота | `docker compose restart bot` |
 | Остановить бота | `docker compose down` |
 | Закрыть Docker | `osascript -e 'quit app "Docker"'` |

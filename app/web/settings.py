@@ -26,6 +26,7 @@ def reset_form(request):
         return ""
     return f"""<details class="panel"><summary>Сброс тестовых данных</summary>
 <p>Будут удалены отметки оплат, свободные поступления и начисленная пеня за выбранный период.
+Остатки платежей с меткой выбранного месяца удалятся, распределения на другие месяцы сохранятся.
 Начисления аренды и электричества сохранятся. Действие необратимо.</p>
 <form method="post" action="/app/settings/reset">
 <input type="hidden" name="submission" value="{request['new_submission']()}">

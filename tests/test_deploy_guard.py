@@ -39,10 +39,21 @@ def deploy_repo(tmp_path):
     docker.write_text('''#!/usr/bin/env bash
 if [ "$1" = info ]; then exit 0; fi
 if [ "$1" = compose ] && [ "$2" = ps ]; then
-  [ "${FAKE_RUNNING:-}" = 1 ] && echo bot
+  if [ -f "$FAKE_UP_MARKER" ]; then
+    [ "${FAKE_RUNNING_AFTER:-}" = 1 ] && echo bot
+  else
+    [ "${FAKE_RUNNING:-}" = 1 ] && echo bot
+  fi
   exit 0
 fi
-if [ "$1" = compose ] && [ "$2" = exec ]; then echo "$FAKE_COMMIT"; exit 0; fi
+if [ "$1" = compose ] && [ "$2" = exec ]; then
+  if [ -f "$FAKE_UP_MARKER" ]; then
+    echo "test · main@${FAKE_COMMIT_AFTER:-$GIT_COMMIT} · собрано test"
+  else
+    echo "$FAKE_COMMIT"
+  fi
+  exit 0
+fi
 if [ "$1" = compose ] && [ "$2" = up ]; then touch "${FAKE_UP_MARKER}"; exit 0; fi
 exit 1
 ''')
@@ -84,6 +95,27 @@ def test_refuses_unknown_running_bot_version(deploy_repo):
 def test_allows_target_with_current_version(deploy_repo):
     repo, env, old, newer, marker = deploy_repo
     run("git", "push", "origin", "main", cwd=repo)
+    env["FAKE_RUNNING_AFTER"] = "1"
     result = subprocess.run(["bash", "deploy.sh"], cwd=repo, env=env, text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
+    assert "Запущена актуальная версия" in result.stdout
     assert marker.exists()
+
+
+@pytest.mark.parametrize("services", [[], ["db", "migrate", "bot"]])
+def test_deploy_fails_when_requested_bot_stopped(deploy_repo, services):
+    repo, env, old, newer, marker = deploy_repo
+    run("git", "push", "origin", "main", cwd=repo)
+    result = subprocess.run(["bash", "deploy.sh", *services], cwd=repo, env=env, text=True, capture_output=True)
+    assert marker.exists()
+    assert result.returncode != 0
+    assert "Бот не запустился" in result.stderr
+
+
+def test_database_only_does_not_require_bot(deploy_repo):
+    repo, env, old, newer, marker = deploy_repo
+    run("git", "push", "origin", "main", cwd=repo)
+    result = subprocess.run(["bash", "deploy.sh", "db", "migrate"], cwd=repo, env=env, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert marker.exists()
+    assert "Запущена актуальная версия" not in result.stdout

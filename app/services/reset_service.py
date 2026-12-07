@@ -2,7 +2,7 @@
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import ChargeType
@@ -14,8 +14,8 @@ from app.services.billing_service import period_start
 async def reset_finances(session: AsyncSession, landlord_id: int, period: date | None, today: date) -> dict:
     """Удаляет пеню и оплаты за период; сохраняет основную сумму начислений.
 
-    Части платежа за другие периоды и нераспределённый остаток сохраняются.
-    Для полного сброса удаляются также нераспределённые платежи.
+    Части платежа за другие периоды сохраняются. Остаток удаляется, если
+    сам платёж помечен сбрасываемым месяцем. Полный сброс удаляет все оплаты.
     """
     if period is not None:
         period = period_start(period)
@@ -24,6 +24,7 @@ async def reset_finances(session: AsyncSession, landlord_id: int, period: date |
         receipts = receipts.where(StandaloneReceipt.period == period)
     await session.execute(receipts)
     lease_ids = select(Lease.id).join(Tenant, Tenant.id == Lease.tenant_id).where(Tenant.landlord_id == landlord_id)
+    await session.execute(lease_ids.order_by(Lease.id).with_for_update(of=Lease))
     query = select(Charge).where(Charge.lease_id.in_(lease_ids)).with_for_update()
     if period is not None:
         query = query.where(Charge.period == period)
@@ -37,19 +38,27 @@ async def reset_finances(session: AsyncSession, landlord_id: int, period: date |
         removed_by_payment[allocation.payment_id] = removed_by_payment.get(allocation.payment_id, Decimal("0")) + allocation.amount
         await session.delete(allocation)
     await session.flush()
-    remaining_payment_ids = set((await session.execute(select(PaymentAllocation.payment_id))).scalars().all())
     payments = (await session.execute(select(Payment).where(Payment.lease_id.in_(lease_ids)).with_for_update())).scalars().all()
+    remaining = dict((await session.execute(
+        select(PaymentAllocation.payment_id, func.sum(PaymentAllocation.amount))
+        .join(Payment).where(Payment.lease_id.in_(lease_ids))
+        .group_by(PaymentAllocation.payment_id)
+    )).all())
     deleted_payments = 0
     for payment in payments:
-        removed = removed_by_payment.get(payment.id, Decimal("0"))
-        if period is None or (payment.period == period and payment.id not in remaining_payment_ids):
+        if period is None:
+            amount = Decimal("0")
+        elif payment.period == period:
+            amount = remaining.get(payment.id, Decimal("0"))
+        elif payment.id in removed_by_payment:
+            amount = payment.amount - removed_by_payment[payment.id]
+        else:
+            continue
+        if amount <= 0:
             await session.delete(payment)
             deleted_payments += 1
-        elif removed:
-            payment.amount -= removed
-            if payment.amount <= 0:
-                await session.delete(payment)
-                deleted_payments += 1
+        else:
+            payment.amount = amount
     penalties = 0
     for charge in charges:
         if charge.type == ChargeType.penalty:

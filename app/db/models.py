@@ -345,6 +345,15 @@ class StandaloneReceipt(TimestampMixin, Base):
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
 
+class FinanceSubmission(Base):
+    """Занятая форма ручного учёта. Создаётся в транзакции с самой записью."""
+
+    __tablename__ = "finance_submissions"
+
+    token: Mapped[str] = mapped_column(String(32), primary_key=True)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
+
+
 class PaymentAllocation(Base):
     """Разнос суммы платежа по конкретным начислениям (many-to-many с суммой)."""
 

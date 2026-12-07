@@ -38,7 +38,6 @@ def build_dispatcher(auth: Auth | None) -> Dispatcher:
     router = Router()
     router.message.filter(F.chat.type == "private")
     router.message.middleware(AccessMiddleware())
-    key_lock = asyncio.Lock()
 
     @router.message(Command("webkey"))
     async def create_web_key(message: Message) -> None:
@@ -48,16 +47,17 @@ def build_dispatcher(auth: Auth | None) -> Dispatcher:
         if message.from_user is None:
             return
         employee_id = message.from_user.id
-        async with key_lock:
+        async with auth.key_lock:
             async with async_session_factory() as session:
                 key = await issue_key(session, employee_id)
                 issued = await message.answer(
                     f"Личный ключ для входа в кабинет: <code>{key}</code>\n"
                     "Скопируйте его в поле «Ключ доступа». Ключ действует для одного входа. "
-                    "При новом входе предыдущий сеанс этого аккаунта завершится."
+                    "Выдача нового ключа завершает предыдущий сеанс этого аккаунта."
                 )
                 await record_messages(session, key, message.chat.id, message.message_id, issued.message_id)
                 await session.commit()
+            auth.revoke(employee_id)
 
     @router.message(CommandStart())
     async def start_help(message: Message) -> None:

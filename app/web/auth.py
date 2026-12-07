@@ -1,4 +1,5 @@
 """Браузерные сеансы и одноразовые подтверждения операций."""
+from asyncio import Lock
 from secrets import token_urlsafe
 from time import monotonic
 
@@ -13,6 +14,7 @@ class CapacityExceeded(Exception):
 
 class Auth:
     def __init__(self):
+        self.key_lock = Lock()
         self.sessions: dict[str, tuple[int, float]] = {}
 
     def ensure_capacity(self, employee_id: int) -> None:
@@ -42,23 +44,26 @@ class Auth:
 
 
 class Submissions:
-    """Однократные подтверждения оплаты, привязанные к сеансу."""
+    """Подтверждения форм, привязанные к сеансу и, при необходимости, к маршруту."""
 
     def __init__(self):
-        self.items: dict[str, tuple[str, float]] = {}
+        self.items: dict[str, tuple[str, float, str]] = {}
 
-    def begin(self, session: str) -> str:
+    def begin(self, session: str, purpose: str = "") -> str:
         now = monotonic()
         self.items = {key: value for key, value in self.items.items() if value[1] > now}
         if len(self.items) >= 4096:
             raise CapacityExceeded("Обновите страницу через несколько минут.")
         key = token_urlsafe(24)
-        self.items[key] = (session, now + SUBMISSION_TTL)
+        self.items[key] = (session, now + SUBMISSION_TTL, purpose)
         return key
 
-    def take(self, session: str, key: str) -> bool:
+    def valid(self, session: str, key: str, purpose: str = "") -> bool:
         stored = self.items.get(key)
-        if stored is None or stored[0] != session or stored[1] <= monotonic():
+        return bool(stored and stored[0] == session and stored[1] > monotonic() and stored[2] == purpose)
+
+    def take(self, session: str, key: str) -> bool:
+        if not self.valid(session, key):
             return False
         del self.items[key]
         return True

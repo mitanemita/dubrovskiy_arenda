@@ -1,6 +1,5 @@
 """Кабинет оператора на общем веб-сервере бота."""
-import asyncio
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -61,6 +60,32 @@ async def dashboard(request):
 <a href="/app/finance">Расходы и показания</a><a href="/app/map">Посмотреть карту</a></div></section></div>""", signed_in=True)
 
 
+def income_breakdown(summary):
+    parts = (
+        ("По начислениям", "allocated_income"),
+        ("Без договора", "standalone_income"),
+        ("Нераспределённые", "unallocated_income"),
+    )
+    rows = "".join(
+        f"<div><dt>{label}</dt><dd>{summary[key]:,.2f} ₽</dd></div>".replace(",", " ")
+        for label, key in parts
+    )
+    return f'<section class="panel"><h2>Состав поступлений</h2><dl class="grid">{rows}</dl></section>'
+
+
+def premises_payment_rows(payments):
+    labels = [
+        " · ".join(filter(None, (item["site"], f'лит. {item["litera"]}' if item["litera"] else None,
+                                 item["premises"])))
+        for item in payments
+    ]
+    counts = Counter(labels)
+    return (
+        (f'{label} (ID {item["premises_id"]})' if counts[label] > 1 else label, item["confirmed_total"])
+        for label, item in zip(labels, payments)
+    )
+
+
 async def finance(request):
     db, landlord, period = request["db"], request["landlord"], month(request)
     summary = await report_service.monthly_summary(db, landlord, period)
@@ -74,7 +99,7 @@ async def finance(request):
     debt_rows = sorted(debtors["rows"], key=lambda item: alphabetical(item["tenant"]))
     reports = [
         ("Расходы", ("Категория", "Сумма", "Описание"), ((finance_forms.EXPENSES[x.category], x.amount, x.description) for x in expenses)),
-        ("Поступления по помещениям", ("Помещение", "Оплачено"), ((x["premises"], x["confirmed_total"]) for x in payments)),
+        ("Поступления по помещениям", ("Помещение", "Оплачено"), premises_payment_rows(payments)),
         ("Договоры и задолженность", ("Арендатор", "Телефон", "Помещение", "Начислено", "Оплачено", "Долг", "Что не оплачено"),
          ((x["tenant"], x["phone"], x["premises"], x["charged"], x["paid"], x["debt"], x["unpaid_detail"]) for x in debt_rows)),
         ("Электричество", ("Помещение", "Показания", "Расход", "Начислено", "Оплачено"),
@@ -87,7 +112,7 @@ async def finance(request):
         blocks += f'<section class="panel"><h2>Корректировки расходов</h2><ul>{links}</ul></section>'
     return page("Финансы", f"""<div class="section-head"><h1>Учёт и финансы</h1>
 <form method="get" class="month-picker"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
-<button>Показать</button></form><a class="button" href="/app/finance/contracts?month={period:%Y-%m}">Оплаты по договорам</a></div><div class="stack">{stats(summary)}{await finance_forms.forms(request, period)}{blocks}</div>""", signed_in=True)
+<button>Показать</button></form><a class="button" href="/app/finance/contracts?month={period:%Y-%m}">Оплаты по договорам</a></div><div class="stack">{stats(summary)}{income_breakdown(summary)}{await finance_forms.forms(request, period)}{blocks}</div>""", signed_in=True)
 
 
 async def directory(request):
@@ -314,7 +339,6 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
     origin = f"{url.scheme}://{url.netloc}"
     secure = url.scheme == "https"
     submissions = Submissions()
-    login_lock = asyncio.Lock()
 
     @web.middleware
     async def cabinet(request, handler):
@@ -338,7 +362,8 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
                     if landlord is None:
                         raise web.HTTPServiceUnavailable(text="Рабочая база ещё не настроена.")
                     request["db"], request["landlord"] = db, landlord
-                    request["new_submission"] = lambda: submissions.begin(token)
+                    request["new_submission"] = lambda purpose="": submissions.begin(token, purpose)
+                    request["valid_submission"] = lambda key: submissions.valid(token, key, request.path)
                     request["take_submission"] = lambda key: submissions.take(token, key)
                     if request.path.startswith("/app/settings"):
                         request["is_admin"] = await is_admin(db, employee_id)
@@ -366,7 +391,7 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
                 employee_id = await key_owner(db, digest)
         if employee_id is None or not await is_allowed(employee_id):
             return login("Ключ не подходит. Проверьте его или получите новый.", key_url=key_url)
-        async with login_lock:
+        async with auth.key_lock:
             auth.ensure_capacity(employee_id)
             async with async_session_factory() as db:
                 messages = await consume_key(db, employee_id, digest)

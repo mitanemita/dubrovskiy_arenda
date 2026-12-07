@@ -28,7 +28,6 @@ async def test_operator_passes(allow_only_111):
     handler.assert_awaited_once()
 
 
-
 async def test_bot_is_only_for_private_sign_in(allow_only_111, monkeypatch):
     from contextlib import asynccontextmanager
     from datetime import datetime, timezone
@@ -71,6 +70,17 @@ async def test_bot_is_only_for_private_sign_in(allow_only_111, monkeypatch):
         assert await dispatcher.feed_update(bot, update("/webkey", chat_type="group")) is UNHANDLED
         answer.assert_not_called()
 
+        await dispatcher.feed_update(bot, update("/start"))
+        answer.assert_awaited_once()
+        assert "/webkey" in answer.await_args.args[0]
+        issue.assert_not_called()
+        answer.reset_mock()
+
+        await runner.build_dispatcher(None).feed_update(bot, update("/webkey"))
+        answer.assert_awaited_once_with("Кабинет сейчас недоступен.")
+        issue.assert_not_called()
+        answer.reset_mock()
+
         await dispatcher.feed_update(bot, update("/webkey", employee_id=999))
         issue.assert_not_called()
         answer.assert_awaited_once_with(access.DENIED_TEXT)
@@ -79,7 +89,7 @@ async def test_bot_is_only_for_private_sign_in(allow_only_111, monkeypatch):
         await dispatcher.feed_update(bot, update("/webkey"))
         issue.assert_awaited_once_with(session, 111)
         session.commit.assert_awaited_once()
-        assert auth.user(signed_in) == 111
+        assert auth.user(signed_in) is None
         record_messages.assert_awaited_once_with(session, "dr_personal-test-key", 111, 1, 2)
         answer.assert_awaited_once()
         assert "dr_personal-test-key" in answer.await_args.args[0]

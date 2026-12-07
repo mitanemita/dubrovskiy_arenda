@@ -1,6 +1,7 @@
 """Постановка Telegram-уведомлений арендодателю в очередь (таблица notifications).
 
-Доставка — в app/bot/notifier.py; напоминания по задачам показываются в разделе «Задачи».
+Кабинет отображает напоминания о задачах, договорах и показаниях.
+Отправщик app/bot/notifier.py в текущем процессе не запускается.
 """
 from __future__ import annotations
 
@@ -12,11 +13,12 @@ from app.db.models import Notification
 
 TASK_NOTIF_TYPE = "task_reminder"
 LEASE_NOTIF_TYPE = "lease_end_reminder"
-CABINET_NOTICE_TYPES = {TASK_NOTIF_TYPE, LEASE_NOTIF_TYPE}
+MISSING_READINGS_TYPE = "missing_readings"
+CABINET_NOTICE_TYPES = {TASK_NOTIF_TYPE, LEASE_NOTIF_TYPE, MISSING_READINGS_TYPE}
 
 
 def cabinet_notice():
-    return or_(Notification.type == TASK_NOTIF_TYPE,
+    return or_(Notification.type.in_([TASK_NOTIF_TYPE, MISSING_READINGS_TYPE]),
                and_(Notification.type == LEASE_NOTIF_TYPE, Notification.related_lease_id.is_not(None)))
 
 
@@ -36,6 +38,7 @@ async def enqueue(
     subject: str | None = None,
     body: str | None = None,
     related_task_id: int | None = None,
+    related_charge_id: int | None = None,
     related_lease_id: int | None = None,
 ) -> Notification:
     """Ставит уведомление в очередь (status=queued)."""
@@ -46,6 +49,7 @@ async def enqueue(
         subject=subject,
         body=body,
         related_task_id=related_task_id,
+        related_charge_id=related_charge_id,
         related_lease_id=related_lease_id,
         status=NotifStatus.queued,
     )

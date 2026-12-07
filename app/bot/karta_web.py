@@ -1,9 +1,4 @@
-"""Мини-веб-сервер внутри бота: страница карты базы по подписанной ссылке.
-
-Запускается, только если задан PUBLIC_BASE_URL. Использует aiohttp, который уже
-идёт вместе с aiogram (новых зависимостей нет). Карта собирается из БД при
-каждом открытии — всегда актуальная.
-"""
+"""Общий HTTP-сервер кабинета, подписанной карты и проверки состояния."""
 from __future__ import annotations
 
 from aiohttp import web
@@ -16,7 +11,7 @@ from app.utils.logger import logger
 _EXPIRED = (
     "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
     "<body style='font-family:system-ui;padding:24px'>"
-    "<h3>Ссылка устарела</h3><p>Нажмите «🔄 Обновить» под картой в боте.</p></body>"
+    "<h3>Ссылка устарела</h3><p>Откройте карту в веб-кабинете.</p></body>"
 )
 
 
@@ -44,7 +39,7 @@ def build_app() -> web.Application:
 
 
 async def start(app: web.Application | None = None) -> web.AppRunner | None:
-    """Запускает сервер, если включён. Ошибки не роняют бота (карта уйдёт файлом)."""
+    """Запускает HTTP-сервер при наличии публичного URL."""
     if karta_link.base_url() is None:
         return None
     try:
@@ -55,5 +50,5 @@ async def start(app: web.Application | None = None) -> web.AppRunner | None:
         logger.info("Карта базы по ссылке: порт %s, адрес %s", port, karta_link.base_url())
         return runner
     except Exception:
-        logger.exception("Не удалось запустить веб-страницу карты — карта будет отправляться файлом")
+        logger.exception("Не удалось запустить HTTP-сервер кабинета")
         return None

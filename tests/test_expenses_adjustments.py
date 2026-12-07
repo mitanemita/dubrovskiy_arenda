@@ -132,6 +132,7 @@ async def test_payments_by_premises_is_per_month(session, env):
 
     lid = env["landlord"].id
     assert await report_service.payments_by_premises(session, lid, april) == [
-        {"premises": "Склад", "confirmed_total": Decimal("30000.00")}
+        {"premises_id": env["lease"].premises_id, "premises": "Склад", "litera": None,
+         "site": None, "confirmed_total": Decimal("30000.00")}
     ]
     assert await report_service.payments_by_premises(session, lid, may) == []

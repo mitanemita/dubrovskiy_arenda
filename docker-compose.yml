@@ -1,4 +1,4 @@
-# Сборка с версией: deploy.sh передаёт коммит/ветку/время (видно в /version бота)
+# Сборка с версией: deploy.sh передаёт коммит/ветку/время (видно в логах бота)
 x-build: &app-build
   context: .
   args:
@@ -41,7 +41,7 @@ services:
     env_file: .env
     environment:
       DB_HOST: db
-    # Страница «Карта базы» по ссылке (работает, только если в .env задан PUBLIC_BASE_URL)
+    # HTTP-порт веб-кабинета и карты
     ports:
       - "${KARTA_PORT:-8080}:${KARTA_PORT:-8080}"
     depends_on:

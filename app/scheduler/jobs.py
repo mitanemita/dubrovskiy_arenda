@@ -11,7 +11,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import ChargeStatus, ChargeType, LeaseStatus, NotifChannel
-from app.db.models import Charge, Landlord, Lease, Tenant
+from app.db.models import Charge, Landlord, Lease, Notification, Tenant
 from app.domain import billing
 from app.domain.allocation import charge_status
 from app.services import (
@@ -33,26 +33,28 @@ async def generate_fixed_expenses(session: AsyncSession, today: date) -> dict:
     return {"fixed_expenses": created}
 
 
-async def _active_leases(session: AsyncSession, today: date) -> list[tuple[Lease, int]]:
+async def _active_leases(session: AsyncSession, today: date, *, lock: bool = False) -> list[tuple[Lease, int]]:
     """Активные договоры вместе с landlord_id (через арендатора)."""
-    result = await session.execute(
+    query = (
         select(Lease, Tenant.landlord_id)
         .join(Tenant, Tenant.id == Lease.tenant_id)
         .where(Lease.status == LeaseStatus.active, or_(Lease.end_date.is_(None), Lease.end_date >= today))
+        .order_by(Lease.id)
     )
+    result = await session.execute(query.with_for_update(of=Lease) if lock else query)
     return [(row[0], row[1]) for row in result.all()]
 
 
 async def generate_period_charges(session: AsyncSession, today: date) -> dict:
     """Начало периода: создать начисления по активным договорам.
 
-    Аренда создаётся всегда; электричество — если есть показания, иначе арендодателю
-    уходит Telegram-уведомление о нехватке данных.
+    Аренда создаётся всегда; электричество — если есть показания, при отсутствии
+    показаний создаётся напоминание в кабинете.
     """
     period = billing_service.period_start(today)
     stats = {"rent": 0, "electricity": 0, "missing_readings": 0}
 
-    for lease, landlord_id in await _active_leases(session, today):
+    for lease, landlord_id in await _active_leases(session, today, lock=True):
         rent = await billing_service.create_rent_charge(session, lease, period)
         if rent.status == ChargeStatus.draft:
             rent.status = ChargeStatus.issued
@@ -65,18 +67,23 @@ async def generate_period_charges(session: AsyncSession, today: date) -> dict:
             stats["electricity"] += 1
         elif await billing_service.readings_missing(session, lease, period):
             stats["missing_readings"] += 1
-            await notification_service.enqueue(
-                session,
-                landlord_id=landlord_id,
-                channel=NotifChannel.telegram,
-                type="missing_readings",
-                subject="Нет показаний счётчика",
-                body=(
-                    f"По договору №{lease.contract_no} за {period.strftime('%m.%Y')} "
-                    f"нет показаний электросчётчика — электричество не начислено. "
-                    f"Внесите показания через бота: начисление появится сразу."
-                ),
-            )
+            await session.flush()
+            exists = await session.scalar(select(Notification.id).where(
+                Notification.landlord_id == landlord_id,
+                Notification.type == notification_service.MISSING_READINGS_TYPE,
+                Notification.related_charge_id == rent.id,
+            ).limit(1))
+            if exists is None:
+                await notification_service.enqueue(
+                    session,
+                    landlord_id=landlord_id,
+                    channel=NotifChannel.telegram,
+                    type=notification_service.MISSING_READINGS_TYPE,
+                    subject="Нет показаний счётчика",
+                    body=(f"По договору №{lease.contract_no} за {period:%m.%Y} "
+                          "нет показаний электросчётчика. Внесите показания в кабинете."),
+                    related_charge_id=rent.id,
+                )
 
     return stats
 

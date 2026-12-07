@@ -58,11 +58,11 @@
 
 Windows (PowerShell) и macOS (Терминал) одинаково:
 ```bash
-git clone https://github.com/mitanemita/dubrovskiy_arenda.git
+git clone --branch web-cabinet https://github.com/mitanemita/dubrovskiy_arenda.git
 cd dubrovskiy_arenda
 ```
-> Актуальная версия — ветка `main` (она скачивается по умолчанию). Обновлять потом
-> командой `./deploy.sh db migrate bot` — см. `docs/MAC_COMMANDS.md`.
+Команда выбирает ветку веб-кабинета для новой локальной копии. Для обновления
+существующей копии сначала [сверьте работающую версию](MAC_COMMANDS.md#4-обновление-до-новой-версии).
 
 Создать локальный `.env` в редакторе (сохранять в UTF-8) и заполнить минимум:
 
@@ -72,6 +72,8 @@ ADMIN_IDS=<ваш Telegram ID>        # узнать у @userinfobot
 DB_USER=postgres
 DB_PASSWORD=localpass               # любой пароль для локальной БД
 DB_NAME=arenda
+WEB_ENABLED=true
+PUBLIC_BASE_URL=http://localhost:8080
 ```
 
 ---
@@ -89,9 +91,8 @@ docker compose up -d --build
 docker compose run --rm bot python -m app.scripts.bootstrap
 ```
 
-Проверка:
-- Бот: напишите тестовому боту `/menu` — откроется инлайн-меню в одном сообщении.
-- Версия: `/version`.
+Откройте `http://localhost:8080/app/`. В личном чате с тестовым ботом отправьте
+`/webkey` и введите полученный ключ. Версия сборки видна в журнале сервиса `bot`.
 
 Полезное:
 ```bash
@@ -155,8 +156,6 @@ python -m app.bot.runner
 ## 5. Интерактивная карта базы локально
 
 Откройте раздел **Карта** в веб-кабинете запущенного приложения. Площади и готовность редактируются в карточке помещения.
-
-В Telegram карта доступна через **Учёт и финансы → Карта базы**.
 
 ---
 
