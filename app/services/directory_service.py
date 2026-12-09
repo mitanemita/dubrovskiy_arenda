@@ -8,11 +8,11 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import LeaseStatus, OrgType
-from app.db.models import Landlord, Lease, Meter, Premises, PropertySite, Tenant
+from app.db.models import Charge, Landlord, Lease, Meter, Payment, Premises, PropertySite, Tenant
 from app.services.notification_service import close_lease_reminders
 
 # Реквизиты арендодателя, правимые через бота: поле -> (подпись, тип валидации)
@@ -306,11 +306,20 @@ async def update_lease(
     return lease
 
 
+async def _require_no_lease_finances(session: AsyncSession, lease_ids: list[int]) -> None:
+    """Проверяет начисления и оплаты после блокировки строк договоров."""
+    charges = select(Charge.id).where(Charge.lease_id.in_(lease_ids)).exists()
+    payments = select(Payment.id).where(Payment.lease_id.in_(lease_ids)).exists()
+    if await session.scalar(select(or_(charges, payments))):
+        raise ValueError("Укажите дату окончания договора, чтобы сохранить историю начислений и оплат")
+
+
 async def delete_lease(session: AsyncSession, lease_id: int) -> bool:
-    """Удаляет договор (с начислениями/платежами) и освобождает помещение при необходимости."""
-    lease = await session.get(Lease, lease_id)
+    """Удаляет пустой договор и пересчитывает занятость помещения."""
+    lease = await session.get(Lease, lease_id, with_for_update=True)
     if lease is None:
         return False
+    await _require_no_lease_finances(session, [lease.id])
     await close_lease_reminders(session, lease.id)
     premises_id = lease.premises_id
     await session.delete(lease)
@@ -320,16 +329,19 @@ async def delete_lease(session: AsyncSession, lease_id: int) -> bool:
 
 
 async def delete_tenant(session: AsyncSession, tenant_id: int) -> bool:
-    """Удаляет арендатора (каскадно его договоры) и освобождает их помещения."""
-    tenant = await session.get(Tenant, tenant_id)
+    """Удаляет арендатора, если его договоры не содержат начислений или оплат."""
+    tenant = await session.get(Tenant, tenant_id, with_for_update=True)
     if tenant is None:
         return False
-    premises_ids = (await session.execute(
-        select(Lease.premises_id).where(Lease.tenant_id == tenant_id)
-    )).scalars().all()
+    leases = (await session.execute(
+        select(Lease.id, Lease.premises_id).where(Lease.tenant_id == tenant_id)
+        .order_by(Lease.id).with_for_update()
+    )).all()
+    if leases:
+        await _require_no_lease_finances(session, [lease.id for lease in leases])
     await session.delete(tenant)
     await session.flush()
-    for pid in set(premises_ids):
+    for pid in sorted({lease.premises_id for lease in leases}):
         await _sync_occupancy(session, pid)
     return True
 
@@ -343,7 +355,7 @@ async def delete_meter(session: AsyncSession, meter_id: int) -> bool:
 
 
 async def delete_premises(session: AsyncSession, premises_id: int) -> bool:
-    """Удаляет помещение. Нельзя, если на нём есть договоры (сначала удалите их)."""
+    """Удаляет помещение, если с ним не связаны договоры."""
     premises = await session.get(Premises, premises_id)
     if premises is None:
         return False
@@ -351,7 +363,7 @@ async def delete_premises(session: AsyncSession, premises_id: int) -> bool:
         select(Lease.id).where(Lease.premises_id == premises_id).limit(1)
     )).first() is not None
     if has_lease:
-        raise ValueError("У помещения есть договоры — сначала удалите их.")
+        raise ValueError("Нельзя удалить помещение, пока с ним связаны договоры.")
     await session.delete(premises)
     return True
 
