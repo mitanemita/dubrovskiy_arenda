@@ -8,6 +8,7 @@ import re
 
 from multidict import MultiDict
 
+import pytest
 import pytest_asyncio
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -15,9 +16,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import get_settings
-from app.db.enums import ExpenseCategory, OrgType
-from app.db.models import Adjustment, Charge, Expense, Landlord, Payment, Task
-from app.services import directory_service
+from app.db.enums import ExpenseCategory, LeaseStatus, OrgType
+from app.db.models import Adjustment, Charge, Expense, Landlord, Lease, Payment, PaymentAllocation, Premises, Task
+from app.scheduler import jobs
+from app.services import billing_service, directory_service
 from app.web import server
 from app.web.auth import Auth, COOKIE
 from app.web.keys import issue_key, record_messages
@@ -246,7 +248,6 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
             "premises_id": str(premises_id), "rent_amount": "1000", "payment_day": "5", "end_date": ending.isoformat(),
         })
         assert edited_lease.status == 303 and lease.end_date == ending
-        from app.scheduler import jobs
         await jobs.process_lease_ends(session, ending - timedelta(days=30))
         await session.commit()
         inbox_html = await (await client.get("/app/tasks/inbox", headers=headers)).text()
@@ -271,9 +272,158 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         assert paid_residual.status == 303 and historic_rent.paid_amount == Decimal("1100")
         deleted = await client.post(contract_path, headers=headers,
                                     data={"confirmation": "УДАЛИТЬ", "action": "delete"}, allow_redirects=False)
-        assert deleted.status == 303 and deleted.headers["Location"] == "/app/directory"
-        assert (await client.get(contract_path, headers=headers, allow_redirects=False)).status == 404
-        assert "Окончание договора №001" not in await (await client.get("/app/tasks/inbox", headers=headers)).text()
+        assert deleted.status == 422
+        assert "Укажите дату окончания договора" in await deleted.text()
+        assert (await client.get(contract_path, headers=headers, allow_redirects=False)).status == 200
+
+
+@pytest.mark.parametrize("other_active", [False, True])
+async def test_move_out_preserves_partial_payment_and_blocks_deletion(web_session, monkeypatch, other_active):
+    db = web_session
+    period = date(2025, 1, 1)
+    ending = date(2025, 1, 20)
+    current_day = ending
+    owner = Landlord(name="Проверка выезда", inn="3123123123", type=OrgType.ooo)
+    db.add(owner)
+    await db.flush()
+    room = await directory_service.create_premises(db, landlord_id=owner.id, label="Помещение выезда")
+    tenant = await directory_service.create_tenant(
+        db, landlord_id=owner.id, name="Арендатор", type=OrgType.ooo, inn="3213213210",
+    )
+    await db.flush()
+    owner_id, premises_id, tenant_id = owner.id, room.id, tenant.id
+    key = await issue_key(db, 123)
+    await db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield db
+
+    async def allow(_):
+        return True
+
+    async def landlord_id(_, __):
+        return owner_id
+
+    async def operator_id(_, __):
+        return None
+
+    async def non_admin(_, __):
+        return False
+
+    monkeypatch.setattr(server, "async_session_factory", factory)
+    for module in (server.directory_forms, server.finance_forms, server.payments):
+        monkeypatch.setattr(module, "today", lambda: current_day)
+    app = web.Application()
+    server.mount(app, Auth(), "http://localhost", is_allowed=allow, landlord_id=landlord_id,
+                 operator_id=operator_id, is_admin=non_admin)
+    headers = {"Origin": "http://localhost"}
+    lease_fields = {"premises_id": str(premises_id), "rent_amount": "1000", "payment_day": "5"}
+    delete_form = {"action": "delete", "confirmation": "УДАЛИТЬ"}
+
+    async with TestClient(TestServer(app)) as client:
+        async def post(path, data):
+            return await client.post(path, headers=headers, data=data, allow_redirects=False)
+
+        async def create_contract(number):
+            response = await post("/app/directory/leases/new", {
+                **lease_fields, "tenant_id": str(tenant_id), "contract_date": period.isoformat(),
+                "contract_no": number,
+            })
+            assert response.status == 303
+            return await db.scalar(select(Lease).where(Lease.tenant_id == tenant_id, Lease.contract_no == number))
+
+        login = await post("/app/login", {"access_key": key})
+        assert login.status == 303
+        headers["Cookie"] = f"{COOKIE}={login.cookies[COOKIE].value}"
+        lease = await create_contract("Выезд")
+        lease_id = lease.id
+        if other_active:
+            await create_contract("Другой действующий")
+        charge = await billing_service.create_rent_charge(db, lease, period)
+        await db.flush()
+        charge_id = charge.id
+        await db.commit()
+
+        card = f"/app/directory/leases/{lease_id}"
+        payments = f"/app/finance/contracts/{lease_id}"
+        rejected = await post(card, delete_form)
+        assert rejected.status == 422
+        assert "Укажите дату окончания договора" in await rejected.text()
+        page = await client.get(f"{payments}?month=2025-01", headers=headers)
+        submission = re.search(r'name="submission" value="([^"]+)"', await page.text())[1]
+        paid = await post(payments, {
+            "operation": f"charge.{charge_id}", "month": "2025-01", "amount": "400",
+            "submission": submission,
+        })
+        assert paid.status == 303
+        payment = await db.scalar(select(Payment).where(Payment.lease_id == lease_id))
+        payment_id = payment.id
+
+        saved = await post(card, {**lease_fields, "end_date": ending.isoformat()})
+        assert saved.status == 303
+        await jobs.process_lease_ends(db, current_day)
+        await db.commit()
+        assert (await db.get(Lease, lease_id)).status == LeaseStatus.active
+        assert (await db.get(Premises, premises_id)).is_occupied
+        directory = await client.get("/app/directory", headers=headers)
+        assert f'id="directory-leases-{lease_id}"' in await directory.text()
+
+        current_day += timedelta(days=1)
+        await jobs.process_lease_ends(db, current_day)
+        await db.commit()
+        assert (await db.get(Lease, lease_id)).status == LeaseStatus.ended
+        assert (await db.get(Premises, premises_id)).is_occupied == other_active
+        directory = await client.get("/app/directory?occupancy=free", headers=headers)
+        body = await directory.text()
+        assert f'id="directory-lease-history-{lease_id}"' in body
+        assert (f'id="directory-premises-{premises_id}"' in body) == (not other_active)
+
+        for path in (card, f"/app/directory/tenants/{tenant_id}"):
+            rejected = await post(path, delete_form)
+            assert rejected.status == 422
+            assert "Укажите дату окончания договора, чтобы сохранить историю начислений и оплат" in await rejected.text()
+        rejected = await post(f"/app/directory/premises/{premises_id}", delete_form)
+        assert rejected.status == 422
+        assert "пока с ним связаны договоры" in await rejected.text()
+        assert (await client.get(card, headers=headers)).status == 200
+        charge = await db.get(Charge, charge_id)
+        payment = await db.get(Payment, payment_id)
+        allocation = await db.scalar(select(PaymentAllocation).where(PaymentAllocation.payment_id == payment_id))
+        assert (charge.amount, charge.paid_amount) == (Decimal("1000"), Decimal("400"))
+        assert payment.amount == Decimal("400")
+        assert (allocation.charge_id, allocation.amount) == (charge_id, Decimal("400"))
+
+        history = await client.get(f"{payments}?month=2025-01", headers=headers)
+        body = await history.text()
+        assert 'data-label="Остаток, ₽">600' in body
+        submission = re.search(r'name="submission" value="([^"]+)"', body)[1]
+        paid = await post(payments, {
+            "operation": f"charge.{charge_id}", "month": "2025-01", "amount": "600",
+            "submission": submission,
+        })
+        assert paid.status == 303
+        assert (await db.get(Charge, charge_id)).paid_amount == Decimal("1000")
+
+        empty_id = (await create_contract("Ошибочная запись")).id
+        empty_card = f"/app/directory/leases/{empty_id}"
+        deleted = await post(empty_card, delete_form)
+        assert deleted.status == 303
+        assert (await client.get(empty_card, headers=headers)).status == 404
+
+        payment_only_id = (await create_contract("Нераспределённый платёж")).id
+        payment_only_url = f"/app/finance/contracts/{payment_only_id}"
+        page = await client.get(f"{payment_only_url}?month=2025-01", headers=headers)
+        submission = re.search(r'name="submission" value="([^"]+)"', await page.text())[1]
+        paid = await post(payment_only_url, {
+            "operation": "arbitrary", "month": "2025-01", "amount": "50", "submission": submission,
+        })
+        assert paid.status == 303
+        rejected = await post(f"/app/directory/leases/{payment_only_id}", delete_form)
+        assert rejected.status == 422
+        assert "Укажите дату окончания договора" in await rejected.text()
+        assert await db.scalar(select(Charge.id).where(Charge.lease_id == payment_only_id)) is None
+        assert await db.scalar(select(Payment.amount).where(Payment.lease_id == payment_only_id)) == Decimal("50")
 
 
 async def test_map_registry_keeps_geometry_separate_from_accounting(web_session):
