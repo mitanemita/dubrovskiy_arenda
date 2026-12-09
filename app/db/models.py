@@ -112,6 +112,7 @@ class WebAccessKey(Base):
 
     employee_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     key_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     chat_id: Mapped[int | None] = mapped_column(BigInteger)
     command_message_id: Mapped[int | None] = mapped_column(BigInteger)
     key_message_id: Mapped[int | None] = mapped_column(BigInteger)
@@ -343,6 +344,15 @@ class StandaloneReceipt(TimestampMixin, Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     payment_date: Mapped[date] = mapped_column(Date, nullable=False)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class FinanceSubmission(Base):
+    """Форма ручного учёта, записанная в одной транзакции с операцией."""
+
+    __tablename__ = "finance_submissions"
+
+    token: Mapped[str] = mapped_column(String(32), primary_key=True)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
 
 
 class PaymentAllocation(Base):

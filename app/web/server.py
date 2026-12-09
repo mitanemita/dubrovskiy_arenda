@@ -55,8 +55,21 @@ async def dashboard(request):
     db, landlord = request["db"], request["landlord"]
     summary = await report_service.monthly_summary(db, landlord, month(request))
     unread = await task_service.count_task_notifications(db, landlord)
+    today = finance_forms.today()
+    expiring = await directory_service.expiring_leases(db, landlord, today)
+    alert = ""
+    if expiring:
+        rows = "".join(
+            f'<li><a href="/app/directory/leases/{lease.id}">Договор №{e(lease.contract_no)} · {e(tenant)}</a>'
+            f'<span><time datetime="{lease.end_date.isoformat()}">{lease.end_date:%d.%m.%Y}</time> · '
+            f'{"истекает сегодня" if lease.end_date == today else f"осталось дней: {(lease.end_date - today).days}"}'
+            '</span></li>' for lease, tenant in expiring
+        )
+        alert = ('<section class="lease-expiry" aria-labelledby="lease-expiry-title">'
+                 '<h2 id="lease-expiry-title">Истекает срок аренды</h2>'
+                 f'<ul>{rows}</ul></section>')
     return page("Обзор", f"""<div class="section-head"><h1>Обзор</h1><a href="/app/tasks/inbox">Напоминания ({unread})</a></div>
-<div class="stack">{stats(summary)}<section class="panel"><h2>Рабочие разделы</h2>
+<div class="stack">{alert}{stats(summary)}<section class="panel"><h2>Рабочие разделы</h2>
 <div class="grid quick-links"><a href="/app/finance/contracts">Отметить оплату</a><a href="/app/tasks">Открыть задачи</a>
 <a href="/app/finance">Расходы и показания</a><a href="/app/map">Посмотреть карту</a></div></section></div>""", signed_in=True)
 
@@ -338,7 +351,8 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
                     if landlord is None:
                         raise web.HTTPServiceUnavailable(text="Рабочая база ещё не настроена.")
                     request["db"], request["landlord"] = db, landlord
-                    request["new_submission"] = lambda: submissions.begin(token)
+                    request["new_submission"] = lambda purpose="": submissions.begin(token, purpose)
+                    request["valid_submission"] = lambda key: submissions.valid(token, key, request.path)
                     request["take_submission"] = lambda key: submissions.take(token, key)
                     if request.path.startswith("/app/settings"):
                         request["is_admin"] = await is_admin(db, employee_id)
