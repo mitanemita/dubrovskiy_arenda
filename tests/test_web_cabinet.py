@@ -1,6 +1,7 @@
 """Проверка рабочих маршрутов кабинета на временной базе."""
+import asyncio
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 import json
 import os
@@ -12,17 +13,17 @@ import pytest
 import pytest_asyncio
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.config import get_settings
 from app.db.enums import ExpenseCategory, LeaseStatus, OrgType
-from app.db.models import Adjustment, Charge, Expense, Landlord, Lease, Payment, PaymentAllocation, Premises, Task
+from app.db.models import Adjustment, Charge, Expense, Landlord, Lease, Payment, PaymentAllocation, Premises, StandaloneReceipt, Task, WebAccessKey
 from app.scheduler import jobs
 from app.services import billing_service, directory_service
 from app.web import server
 from app.web.auth import Auth, COOKIE
-from app.web.keys import issue_key, record_messages
+from app.web.keys import consume_key, digest_key, issue_key, key_owner, record_messages
 
 
 @pytest_asyncio.fixture
@@ -37,6 +38,25 @@ async def web_session(session):
             await engine.dispose()
     else:
         yield session
+
+
+async def test_key_expiration_and_reissue(web_session):
+    db = web_session
+    employee_id = 770001
+    stale_key = digest_key(await issue_key(db, employee_id))
+    assert await key_owner(db, stale_key) == employee_id
+
+    for deadline in (None, datetime.now(UTC) - timedelta(seconds=1)):
+        await db.execute(update(WebAccessKey).where(WebAccessKey.employee_id == employee_id)
+                         .values(expires_at=deadline))
+        assert await key_owner(db, stale_key) is None
+        assert await consume_key(db, employee_id, stale_key) is None
+
+    fresh_key = digest_key(await issue_key(db, employee_id))
+    assert await key_owner(db, stale_key) is None
+    assert await consume_key(db, employee_id, fresh_key) is not None
+    assert await consume_key(db, employee_id, fresh_key) is None
+    await db.commit()
 
 
 async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_session, monkeypatch):
@@ -275,6 +295,86 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         assert deleted.status == 422
         assert "Укажите дату окончания договора" in await deleted.text()
         assert (await client.get(contract_path, headers=headers, allow_redirects=False)).status == 200
+
+
+async def test_lease_term_and_dashboard_warning(web_session, monkeypatch):
+    db = web_session
+    owner = Landlord(name="Сроки договоров", inn="2026022801", type=OrgType.ooo)
+    other = Landlord(name="Другая база сроков", inn="2026022802", type=OrgType.ooo)
+    db.add_all([owner, other])
+    await db.flush()
+    room = await directory_service.create_premises(db, landlord_id=owner.id, label="Склад сроков")
+    tenant = await directory_service.create_tenant(
+        db, landlord_id=owner.id, name="Аренда <склад>", type=OrgType.ooo, inn="2026022803",
+    )
+    other_room = await directory_service.create_premises(db, landlord_id=other.id, label="Другой склад")
+    other_tenant = await directory_service.create_tenant(
+        db, landlord_id=other.id, name="Другой арендатор", type=OrgType.ooo, inn="2026022804",
+    )
+    await db.flush()
+    await directory_service.create_lease(
+        db, tenant_id=other_tenant.id, premises_id=other_room.id, contract_no="Чужой договор",
+        contract_date=date(2025, 4, 30), end_date=date(2026, 3, 31), rent_amount=Decimal(1000),
+    )
+    await db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield db
+
+    async def allow(_):
+        return True
+
+    async def landlord_id(_, __):
+        return owner.id
+
+    async def operator_id(_, __):
+        return None
+
+    current_day = date(2026, 2, 27)
+    monkeypatch.setattr(server, "async_session_factory", factory)
+    monkeypatch.setattr(server.finance_forms, "today", lambda: current_day)
+    monkeypatch.setattr(server.directory_forms, "today", lambda: current_day)
+    app = web.Application()
+    auth = Auth()
+    server.mount(app, auth, "http://localhost", is_allowed=allow, landlord_id=landlord_id,
+                 operator_id=operator_id, is_admin=operator_id)
+    headers = {"Origin": "http://localhost", "Cookie": f"{COOKIE}={auth.open_session(123)}"}
+    fields = {"premises_id": str(room.id), "rent_amount": "1000", "payment_day": "5"}
+    new_url = "/app/directory/leases/new"
+
+    async with TestClient(TestServer(app)) as client:
+        async def post(path, data):
+            return await client.post(path, headers=headers, data=data, allow_redirects=False)
+
+        async def dashboard():
+            return await (await client.get("/app/", headers=headers)).text()
+
+        form = await (await client.get(new_url, headers=headers)).text()
+        assert 'max="120" value="11"' in form
+        assert 'data-lease-step="-1"' in form and 'data-lease-step="1"' in form
+        for number, start, extra, expected in (
+            ("Стандарт", "2025-04-30", {}, date(2026, 3, 30)),
+            ("Другой срок", "2025-12-31", {"lease_months": "3"}, date(2026, 3, 31)),
+            ("Точная дата", "2026-02-27", {"lease_months": "11", "end_date": "2026-04-01"}, date(2026, 4, 1)),
+        ):
+            result = await post(new_url, {**fields, **extra, "tenant_id": str(tenant.id),
+                                          "contract_no": number, "contract_date": start})
+            assert result.status == 303
+            lease = await db.scalar(select(Lease).where(Lease.tenant_id == tenant.id, Lease.contract_no == number))
+            assert lease.end_date == expected
+
+        assert 'class="lease-expiry"' not in await dashboard()
+        current_day = date(2026, 2, 28)
+        body = await dashboard()
+        assert body.index('class="lease-expiry"') < body.index('class="metric"')
+        assert "Стандарт" in body and "Другой срок" in body and "Аренда &lt;склад&gt;" in body
+        assert "Точная дата" not in body and "Чужой договор" not in body
+        current_day = date(2026, 3, 31)
+        body = await dashboard()
+        assert "Стандарт" not in body and "истекает сегодня" in body
+        current_day = date(2026, 4, 2)
+        assert 'class="lease-expiry"' not in await dashboard()
 
 
 @pytest.mark.parametrize("other_active", [False, True])
@@ -709,3 +809,101 @@ async def test_map_room_numbers_are_unique_after_a_litera_assignment(web_session
     await db.commit()
     data = await karta_service.technical_map_data(db, owner.id)
     assert [data["room_numbers"][cid] for cid in contours] == [1, 1, 2, 3]
+
+
+def submission_key(html, route):
+    forms = re.findall(r"<form\b.*?</form>", html, re.DOTALL)
+    form = next(item for item in forms if f'action="{route}"' in item)
+    return re.search(r'name="submission" value="([^"]+)"', form)[1]
+
+
+@pytest_asyncio.fixture
+async def operator_cabinet(web_session, monkeypatch):
+    session = web_session
+    owner = Landlord(name="Площадка оператора", inn="1000000000", type=OrgType.ooo)
+    other = Landlord(name="Другая площадка", inn="2000000000", type=OrgType.ooo)
+    session.add_all((owner, other))
+    await session.flush()
+    employee_id = 880001
+    key = await issue_key(session, employee_id)
+    await session.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+
+    async def allow(tg_id):
+        return tg_id == employee_id
+
+    async def landlord_id(db, tg_id):
+        return owner.id
+
+    async def operator_id(db, tg_id):
+        return None
+
+    async def is_admin(db, tg_id):
+        return True
+
+    monkeypatch.setattr(server, "async_session_factory", factory)
+    app = web.Application()
+    server.mount(app, Auth(), "http://localhost", is_allowed=allow, landlord_id=landlord_id,
+                 operator_id=operator_id, is_admin=is_admin)
+    async with TestClient(TestServer(app), headers={"Origin": "http://localhost"}) as client:
+        response = await client.post("/app/login", data={"access_key": key}, allow_redirects=False)
+        assert response.status == 303 and COOKIE in response.cookies
+        yield client, session, owner.id, other.id
+
+
+@pytest.mark.parametrize("kind,model", [("receipt", StandaloneReceipt), ("expense", Expense)])
+async def test_manual_finance_form_is_idempotent(operator_cabinet, monkeypatch, kind, model):
+    client, session, owner_id, _ = operator_cabinet
+    monkeypatch.setattr(server, "async_session_factory",
+                        async_sessionmaker(session.bind, expire_on_commit=False, autoflush=False))
+    page_url = "/app/finance?month=2025-02"
+    path = f"/app/finance/{kind}"
+    html = await (await client.get(page_url)).text()
+    other_path = "/app/finance/expense" if kind == "receipt" else "/app/finance/receipt"
+    data = {"month": "2025-02", "amount": "25", "category": "other"}
+
+    async def post(form):
+        return await client.post(path, data=form, allow_redirects=False)
+
+    assert (await post({**data, "submission": submission_key(html, other_path)})).status == 422
+
+    original = {**data, "submission": submission_key(html, path)}
+    if session.get_bind().dialect.name == "postgresql":
+        first, repeat = await asyncio.gather(post(original), post(original))
+        assert sorted((first.status, repeat.status)) == [303, 422]
+    else:
+        assert (await post(original)).status == 303
+        assert (await post(original)).status == 422
+
+    new_html = await (await client.get(page_url)).text()
+    assert (await post({**data, "submission": submission_key(new_html, path)})).status == 303
+    amounts = (await session.scalars(select(model.amount).where(model.landlord_id == owner_id))).all()
+    assert amounts == [Decimal("25"), Decimal("25")]
+
+
+async def test_finance_form_can_retry_after_failed_commit(operator_cabinet, monkeypatch):
+    client, session, owner_id, _ = operator_cabinet
+    path = "/app/finance/expense"
+    html = await (await client.get("/app/finance?month=2025-02")).text()
+    submissions = async_sessionmaker(session.bind, expire_on_commit=False, autoflush=False)
+
+    @asynccontextmanager
+    async def fail_commit():
+        async with submissions() as db:
+            async def fail():
+                await db.flush()
+                raise RuntimeError("искусственный сбой до COMMIT")
+            db.commit = fail
+            yield db
+
+    data = {"month": "2025-02", "amount": "25", "category": "other", "submission": submission_key(html, path)}
+    monkeypatch.setattr(server, "async_session_factory", fail_commit)
+    assert (await client.post(path, data=data, allow_redirects=False)).status == 500
+    monkeypatch.setattr(server, "async_session_factory", submissions)
+    assert (await client.post(path, data=data, allow_redirects=False)).status == 303
+    assert (await client.post(path, data=data, allow_redirects=False)).status == 422
+    amounts = (await session.scalars(select(Expense.amount).where(Expense.landlord_id == owner_id))).all()
+    assert amounts == [Decimal("25")]

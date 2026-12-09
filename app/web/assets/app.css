@@ -72,6 +72,24 @@ button:disabled { opacity: .48; cursor: default; }
 .quiet { color: inherit; background: transparent; border-color: #94aea488; }
 .secondary { color: var(--ink); background: #eaf3ed; border-color: #d9e8dd; }
 .notice { color: #8e3627; }
+.lease-expiry {
+    padding: clamp(1rem, 3vw, 2rem); border-radius: var(--radius);
+    color: #fff; background: #a71926;
+}
+.lease-expiry h2 { font-size: clamp(1.35rem, 4vw, 2.15rem); }
+.lease-expiry ul { margin: 0; padding: 0; list-style: none; }
+.lease-expiry li {
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem;
+    padding-block: .65rem; border-top: 1px solid #ffffff52; overflow-wrap: anywhere;
+}
+.lease-expiry a { color: inherit; font-weight: 700; }
+.lease-expiry a:focus-visible { outline-color: #fff; }
+.lease-term { min-width: 0; margin: 0; padding: 0; border: 0; }
+.lease-term legend { padding: 0; margin-bottom: .3rem; font-size: .93rem; font-weight: 650; }
+.lease-term-stepper { display: flex; align-items: stretch; gap: .35rem; }
+.lease-term-stepper input { text-align: center; appearance: textfield; }
+.lease-term-stepper input::-webkit-inner-spin-button { appearance: none; }
+.lease-term-stepper button { min-width: 2.75rem; font-size: 1.15rem; }
 .muted { color: var(--muted); }
 .metric { min-height: 6rem; color: var(--muted); box-shadow: 0 2px 6px #203a3008; }
 .metric strong { display: block; margin-top: .25rem; color: var(--ink); font-size: clamp(1.25rem, 3vw, 2rem); letter-spacing: -.04em; font-variant-numeric: tabular-nums; }

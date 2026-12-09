@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from calendar import monthrange
 from datetime import date
 from decimal import Decimal
 
@@ -183,6 +184,11 @@ async def list_tenants(session: AsyncSession, landlord_id: int) -> list[Tenant]:
 
 
 # --- Договоры --------------------------------------------------------------
+def shift_months(day: date, months: int) -> date:
+    year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
+    return date(year, month + 1, min(day.day, monthrange(year, month + 1)[1]))
+
+
 def validate_lease_end(end_date: date | None, start_date: date) -> None:
     if end_date is not None and end_date < start_date:
         raise ValueError("Дата окончания должна быть не раньше начала договора.")
@@ -264,6 +270,18 @@ async def list_leases(session: AsyncSession, landlord_id: int) -> list[Lease]:
         .order_by(Lease.id)
     )
     return list(result.scalars().all())
+
+
+async def expiring_leases(session: AsyncSession, landlord_id: int, today: date):
+    last_possible_end = date.fromordinal(min(today.toordinal() + 31, date.max.toordinal()))
+    rows = await session.execute(
+        select(Lease, Tenant.name)
+        .join(Tenant, Tenant.id == Lease.tenant_id)
+        .where(Tenant.landlord_id == landlord_id, Lease.status == LeaseStatus.active,
+               Lease.end_date.between(today, last_possible_end))
+        .order_by(Lease.end_date, Lease.id)
+    )
+    return [(lease, tenant) for lease, tenant in rows if shift_months(lease.end_date, -1) <= today]
 
 
 async def _sync_occupancy(session: AsyncSession, premises_id: int) -> None:

@@ -23,7 +23,7 @@ from app.services.karta_link import base_url
 from app.utils.logger import logger
 from app.version import version_line
 from app.web.auth import Auth
-from app.web.keys import issue_key, record_messages
+from app.web.keys import KEY_LIFETIME_MINUTES, issue_key, record_messages
 from app.web.server import mount
 
 def build_bot() -> Bot:
@@ -53,7 +53,7 @@ def build_dispatcher(auth: Auth | None) -> Dispatcher:
                 key = await issue_key(session, employee_id)
                 issued = await message.answer(
                     f"Личный ключ для входа в кабинет: <code>{key}</code>\n"
-                    "Скопируйте его в поле «Ключ доступа». Ключ действует для одного входа. "
+                    f"Скопируйте его в поле «Ключ доступа». Ключ действует {KEY_LIFETIME_MINUTES} минут и подходит для одного входа. "
                     "При новом входе предыдущий сеанс этого аккаунта завершится."
                 )
                 await record_messages(session, key, message.chat.id, message.message_id, issued.message_id)

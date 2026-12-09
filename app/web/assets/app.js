@@ -82,6 +82,49 @@ document.addEventListener('change', event => {
 });
 document.querySelectorAll('[data-inline-region]').forEach(refreshSelection);
 
+function setupLeaseTerm(form) {
+    const start = form.elements.contract_date;
+    const end = form.elements.end_date;
+    const months = form.elements.lease_months;
+    const buttons = form.querySelectorAll('[data-lease-step]');
+    let manualEnd = Boolean(end.value);
+
+    function updateEnd() {
+        end.min = start.value;
+        for (const button of buttons) {
+            const limit = Number(button.dataset.leaseStep) < 0 ? months.min : months.max;
+            button.disabled = months.value === limit;
+        }
+        if (manualEnd) return;
+        end.value = '';
+        if (!start.value || !months.value || !months.validity.valid) return;
+
+        const target = new Date(`${start.value}T00:00:00Z`);
+        const day = target.getUTCDate();
+        target.setUTCDate(1);
+        target.setUTCMonth(target.getUTCMonth() + months.valueAsNumber + 1, 0);
+        target.setUTCDate(Math.min(day, target.getUTCDate()));
+        if (target.getUTCFullYear() <= 9999) end.value = target.toISOString().slice(0, 10);
+    }
+
+    start.addEventListener('input', updateEnd);
+    end.addEventListener('input', () => { manualEnd = Boolean(end.value); });
+    months.addEventListener('input', () => {
+        manualEnd = false;
+        updateEnd();
+    });
+    for (const button of buttons) {
+        button.hidden = false;
+        button.addEventListener('click', () => {
+            months.stepUp(Number(button.dataset.leaseStep));
+            months.dispatchEvent(new Event('input', {bubbles: true}));
+        });
+    }
+    updateEnd();
+}
+
+document.querySelectorAll('[data-lease-term]').forEach(setupLeaseTerm);
+
 document.addEventListener('toggle', async event => {
     const detail = event.target;
     if (!(detail instanceof HTMLDetailsElement) || !detail.open) return;
@@ -96,6 +139,7 @@ document.addEventListener('toggle', async event => {
         const panel = html.querySelector(detail.dataset.directoryPanel ? '[data-directory-content]' : '[data-contract-content]');
         if (!response.ok || !panel) throw new Error('Не удалось открыть карточку.');
         target.replaceChildren(panel);
+        panel.querySelectorAll('[data-lease-term]').forEach(setupLeaseTerm);
         target.dataset.loaded = 'true';
     } catch (error) {
         delete target.dataset.loaded;
