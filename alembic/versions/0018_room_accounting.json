@@ -1,0 +1,1154 @@
+{
+  "room-1": {
+    "litera": "К6",
+    "plan": "К6",
+    "number": 1,
+    "floor": 2,
+    "area": "112.7",
+    "readiness": null
+  },
+  "room-2": {
+    "litera": "К6",
+    "plan": "К6",
+    "number": 2,
+    "floor": 2,
+    "area": "9",
+    "readiness": null
+  },
+  "room-3": {
+    "litera": "К6",
+    "plan": "К6",
+    "number": 3,
+    "floor": 2,
+    "area": "22.8",
+    "readiness": null
+  },
+  "room-4": {
+    "litera": "К6",
+    "plan": "К6",
+    "number": 4,
+    "floor": 2,
+    "area": "6.4",
+    "readiness": null
+  },
+  "room-5": {
+    "litera": "К6",
+    "plan": "К6",
+    "number": 5,
+    "floor": 2,
+    "area": "16.3",
+    "readiness": null
+  },
+  "room-6": {
+    "litera": "К5",
+    "plan": "К5",
+    "number": 1,
+    "floor": 2,
+    "area": "29.6",
+    "readiness": null
+  },
+  "room-7": {
+    "litera": "К5",
+    "plan": "К5",
+    "number": 2,
+    "floor": 2,
+    "area": "20.8",
+    "readiness": null
+  },
+  "room-8": {
+    "litera": "К5",
+    "plan": "К5",
+    "number": 3,
+    "floor": 2,
+    "area": "46",
+    "readiness": null
+  },
+  "room-9": {
+    "litera": "К5",
+    "plan": "К5",
+    "number": 4,
+    "floor": 2,
+    "area": "5.8",
+    "readiness": null
+  },
+  "room-10": {
+    "litera": "К5",
+    "plan": "К5",
+    "number": 5,
+    "floor": 2,
+    "area": "5.8",
+    "readiness": null
+  },
+  "room-11": {
+    "litera": "К5",
+    "plan": "К5",
+    "number": 6,
+    "floor": 2,
+    "area": "12.4",
+    "readiness": null
+  },
+  "room-12": {
+    "litera": "К5",
+    "plan": "К5",
+    "number": 7,
+    "floor": 2,
+    "area": "21.7",
+    "readiness": null
+  },
+  "room-13": {
+    "litera": "К5",
+    "plan": "К5",
+    "number": 8,
+    "floor": 2,
+    "area": "21.4",
+    "readiness": null
+  },
+  "room-14": {
+    "litera": "Ж3",
+    "plan": "Ж3",
+    "number": 1,
+    "floor": 2,
+    "area": "35.2",
+    "readiness": "notready"
+  },
+  "room-15": {
+    "litera": "Ж3",
+    "plan": "Ж3",
+    "number": 2,
+    "floor": 2,
+    "area": "44",
+    "readiness": "notready"
+  },
+  "room-16": {
+    "litera": "Ж3",
+    "plan": "Ж3",
+    "number": 3,
+    "floor": 2,
+    "area": "11.5",
+    "readiness": "notready"
+  },
+  "room-17": {
+    "litera": "Ж3",
+    "plan": "Ж3",
+    "number": 4,
+    "floor": 2,
+    "area": "5.3",
+    "readiness": "notready"
+  },
+  "room-18": {
+    "litera": "Ж3",
+    "plan": "Ж3",
+    "number": 5,
+    "floor": 2,
+    "area": "1.1",
+    "readiness": "notready"
+  },
+  "room-19": {
+    "litera": "Ж3",
+    "plan": "Ж3",
+    "number": 6,
+    "floor": 2,
+    "area": "1.1",
+    "readiness": "notready"
+  },
+  "room-20": {
+    "litera": "Ж3",
+    "plan": "Ж3",
+    "number": 7,
+    "floor": 2,
+    "area": "16.3",
+    "readiness": "notready"
+  },
+  "room-21": {
+    "litera": "Ж3",
+    "plan": "Ж3",
+    "number": 8,
+    "floor": 2,
+    "area": "2.6",
+    "readiness": "notready"
+  },
+  "room-22": {
+    "litera": "Ж3",
+    "plan": "Ж3",
+    "number": 9,
+    "floor": 2,
+    "area": "16.3",
+    "readiness": "notready"
+  },
+  "room-23": {
+    "litera": "Ж3",
+    "plan": "Ж3",
+    "number": 10,
+    "floor": 2,
+    "area": "2.8",
+    "readiness": "notready"
+  },
+  "room-24": {
+    "litera": "П",
+    "plan": "П",
+    "number": 1,
+    "floor": 1,
+    "area": "61.8",
+    "readiness": null
+  },
+  "room-25": {
+    "litera": "П",
+    "plan": "П",
+    "number": 2,
+    "floor": 2,
+    "area": "61.8",
+    "readiness": null
+  },
+  "room-26": {
+    "litera": "П",
+    "plan": "П",
+    "number": 3,
+    "floor": 2,
+    "area": "6.7",
+    "readiness": null
+  },
+  "room-29": {
+    "litera": "Е7",
+    "plan": "Е7",
+    "number": 1,
+    "floor": 2,
+    "area": "7.2",
+    "readiness": "notready"
+  },
+  "room-30": {
+    "litera": "Е7",
+    "plan": "Е7",
+    "number": 2,
+    "floor": 2,
+    "area": "5.6",
+    "readiness": "notready"
+  },
+  "room-31": {
+    "litera": "Е7",
+    "plan": "Е7",
+    "number": 3,
+    "floor": 2,
+    "area": "10.6",
+    "readiness": "notready"
+  },
+  "room-32": {
+    "litera": "Е7",
+    "plan": "Е7",
+    "number": 4,
+    "floor": 2,
+    "area": "34.2",
+    "readiness": "notready"
+  },
+  "room-33": {
+    "litera": "Е7",
+    "plan": "Е7",
+    "number": 5,
+    "floor": 2,
+    "area": "3.9",
+    "readiness": "notready"
+  },
+  "room-34": {
+    "litera": "Е7",
+    "plan": "Е7",
+    "number": 6,
+    "floor": 2,
+    "area": "16.7",
+    "readiness": "notready"
+  },
+  "room-35": {
+    "litera": "Е7",
+    "plan": "Е7",
+    "number": 7,
+    "floor": 2,
+    "area": "8.2",
+    "readiness": "notready"
+  },
+  "room-36": {
+    "litera": "Е7",
+    "plan": "Е7",
+    "number": 8,
+    "floor": 2,
+    "area": "10.4",
+    "readiness": "notready"
+  },
+  "room-37": {
+    "litera": "Е7",
+    "plan": "Е7",
+    "number": 9,
+    "floor": 2,
+    "area": "20.8",
+    "readiness": "notready"
+  },
+  "room-38": {
+    "litera": "Е7",
+    "plan": "Е7",
+    "number": 10,
+    "floor": 2,
+    "area": "2",
+    "readiness": "notready"
+  },
+  "room-39": {
+    "litera": "Е7",
+    "plan": "Е7",
+    "number": 11,
+    "floor": 2,
+    "area": "2",
+    "readiness": "notready"
+  },
+  "room-40": {
+    "litera": "Е6",
+    "plan": "Е6",
+    "number": 1,
+    "floor": 2,
+    "area": "35",
+    "readiness": "ready"
+  },
+  "room-41": {
+    "litera": "Е6",
+    "plan": "Е6",
+    "number": 2,
+    "floor": 2,
+    "area": "2",
+    "readiness": "ready"
+  },
+  "room-42": {
+    "litera": "Д",
+    "plan": "Д",
+    "number": 1,
+    "floor": 1,
+    "area": "84",
+    "readiness": "ready"
+  },
+  "room-43": {
+    "litera": "Д",
+    "plan": "Д",
+    "number": 2,
+    "floor": 1,
+    "area": "32.3",
+    "readiness": "ready"
+  },
+  "room-44": {
+    "litera": "Д",
+    "plan": "Д",
+    "number": 3,
+    "floor": 1,
+    "area": "5.8",
+    "readiness": "ready"
+  },
+  "room-45": {
+    "litera": "Д",
+    "plan": "Д",
+    "number": 4,
+    "floor": 1,
+    "area": "8.5",
+    "readiness": "ready"
+  },
+  "room-46": {
+    "litera": "Д",
+    "plan": "Д",
+    "number": 5,
+    "floor": 1,
+    "area": "15.9",
+    "readiness": "ready"
+  },
+  "room-47": {
+    "litera": "Д",
+    "plan": "Д",
+    "number": 6,
+    "floor": 1,
+    "area": "8.2",
+    "readiness": "ready"
+  },
+  "room-48": {
+    "litera": "Д",
+    "plan": "Д",
+    "number": 7,
+    "floor": 1,
+    "area": "6.8",
+    "readiness": "ready"
+  },
+  "room-49": {
+    "litera": "Д",
+    "plan": "Д",
+    "number": 8,
+    "floor": 1,
+    "area": "1.7",
+    "readiness": "ready"
+  },
+  "room-50": {
+    "litera": "Д",
+    "plan": "Д",
+    "number": 9,
+    "floor": 1,
+    "area": "3.9",
+    "readiness": "ready"
+  },
+  "room-51": {
+    "litera": "Д",
+    "plan": "Д",
+    "number": 10,
+    "floor": 2,
+    "area": "11",
+    "readiness": "ready"
+  },
+  "room-52": {
+    "litera": "Д",
+    "plan": "Д",
+    "number": 11,
+    "floor": 2,
+    "area": "22.6",
+    "readiness": "ready"
+  },
+  "room-53": {
+    "litera": "М",
+    "plan": "М",
+    "number": 1,
+    "floor": 1,
+    "area": "16.4",
+    "readiness": "notready"
+  },
+  "room-54": {
+    "litera": "М",
+    "plan": "М",
+    "number": 2,
+    "floor": 1,
+    "area": "6.8",
+    "readiness": "notready"
+  },
+  "room-55": {
+    "litera": "М",
+    "plan": "М",
+    "number": 3,
+    "floor": 1,
+    "area": "37.1",
+    "readiness": "notready"
+  },
+  "room-56": {
+    "litera": "Г3",
+    "plan": "Г3",
+    "number": 1,
+    "floor": 1,
+    "area": "80",
+    "readiness": "ready"
+  },
+  "room-57": {
+    "litera": "Г3",
+    "plan": "Г3",
+    "number": 2,
+    "floor": 1,
+    "area": "8.6",
+    "readiness": "ready"
+  },
+  "room-58": {
+    "litera": "К2",
+    "plan": "К2",
+    "number": 1,
+    "floor": 1,
+    "area": "16.6",
+    "readiness": "ready"
+  },
+  "room-59": {
+    "litera": "К2",
+    "plan": "К2",
+    "number": 2,
+    "floor": 1,
+    "area": "46.3",
+    "readiness": "ready"
+  },
+  "room-60": {
+    "litera": "К1",
+    "plan": "К1",
+    "number": 1,
+    "floor": 1,
+    "area": "228.6",
+    "readiness": null
+  },
+  "room-61": {
+    "litera": "К1",
+    "plan": "К1",
+    "number": 2,
+    "floor": 1,
+    "area": "20.1",
+    "readiness": null
+  },
+  "room-62": {
+    "litera": "К4",
+    "plan": "К4",
+    "number": 1,
+    "floor": 1,
+    "area": "29.1",
+    "readiness": "notready"
+  },
+  "room-63": {
+    "litera": "К4",
+    "plan": "К4",
+    "number": 2,
+    "floor": 1,
+    "area": "66.1",
+    "readiness": "notready"
+  },
+  "room-64": {
+    "litera": "К4",
+    "plan": "К4",
+    "number": 3,
+    "floor": 1,
+    "area": "8",
+    "readiness": "notready"
+  },
+  "room-65": {
+    "litera": "К4",
+    "plan": "К4",
+    "number": 4,
+    "floor": 1,
+    "area": "45.6",
+    "readiness": "notready"
+  },
+  "room-66": {
+    "litera": "К4",
+    "plan": "К4",
+    "number": 5,
+    "floor": 1,
+    "area": "1.4",
+    "readiness": "notready"
+  },
+  "room-67": {
+    "litera": "К3",
+    "plan": "К3",
+    "number": 1,
+    "floor": 1,
+    "area": "57",
+    "readiness": null
+  },
+  "room-68": {
+    "litera": "К3",
+    "plan": "К3",
+    "number": 2,
+    "floor": 1,
+    "area": "36",
+    "readiness": null
+  },
+  "room-69": {
+    "litera": "К3",
+    "plan": "К3",
+    "number": 3,
+    "floor": 1,
+    "area": "16.3",
+    "readiness": null
+  },
+  "room-70": {
+    "litera": "К3",
+    "plan": "К3",
+    "number": 4,
+    "floor": 1,
+    "area": "43.6",
+    "readiness": null
+  },
+  "room-71": {
+    "litera": "К3",
+    "plan": "К3",
+    "number": 5,
+    "floor": 1,
+    "area": "6",
+    "readiness": null
+  },
+  "room-72": {
+    "litera": "Л",
+    "plan": "Л",
+    "number": 1,
+    "floor": 1,
+    "area": "29.52",
+    "readiness": null
+  },
+  "room-73": {
+    "litera": "Л",
+    "plan": "Л",
+    "number": 2,
+    "floor": 1,
+    "area": "16.8",
+    "readiness": null
+  },
+  "room-74": {
+    "litera": "Л",
+    "plan": "Л",
+    "number": 3,
+    "floor": 1,
+    "area": "24.96",
+    "readiness": null
+  },
+  "room-75": {
+    "litera": "Л",
+    "plan": "Л",
+    "number": 4,
+    "floor": 1,
+    "area": "8.84",
+    "readiness": null
+  },
+  "room-76": {
+    "litera": "Л",
+    "plan": "Л",
+    "number": 5,
+    "floor": 1,
+    "area": "6.46",
+    "readiness": null
+  },
+  "room-77": {
+    "litera": "Л",
+    "plan": "Л",
+    "number": 6,
+    "floor": 1,
+    "area": "6.12",
+    "readiness": null
+  },
+  "room-78": {
+    "litera": "Л",
+    "plan": "Л",
+    "number": 7,
+    "floor": 1,
+    "area": "61.4",
+    "readiness": null
+  },
+  "room-79": {
+    "litera": "Ж2",
+    "plan": "Ж2",
+    "number": 1,
+    "floor": 1,
+    "area": "139",
+    "readiness": null
+  },
+  "room-80": {
+    "litera": "Ж2",
+    "plan": "Ж2",
+    "number": 2,
+    "floor": 1,
+    "area": "15.7",
+    "readiness": null
+  },
+  "room-81": {
+    "litera": "Ж2",
+    "plan": "Ж2",
+    "number": 3,
+    "floor": 1,
+    "area": "23.7",
+    "readiness": null
+  },
+  "room-82": {
+    "litera": "Ж2",
+    "plan": "Ж2",
+    "number": 4,
+    "floor": 1,
+    "area": "6",
+    "readiness": null
+  },
+  "room-83": {
+    "litera": "Ж2",
+    "plan": "Ж2",
+    "number": 5,
+    "floor": 1,
+    "area": "22.2",
+    "readiness": null
+  },
+  "room-84": {
+    "litera": "Ж2",
+    "plan": "Ж2",
+    "number": 6,
+    "floor": 1,
+    "area": "7.7",
+    "readiness": null
+  },
+  "room-85": {
+    "litera": "Е4",
+    "plan": "Е4",
+    "number": 1,
+    "floor": 1,
+    "area": "39.2",
+    "readiness": "ready"
+  },
+  "room-86": {
+    "litera": "Е4",
+    "plan": "Е4",
+    "number": 2,
+    "floor": 1,
+    "area": "1",
+    "readiness": "ready"
+  },
+  "room-87": {
+    "litera": "Е4",
+    "plan": "Е4",
+    "number": 3,
+    "floor": 1,
+    "area": "12.8",
+    "readiness": "ready"
+  },
+  "room-88": {
+    "litera": "Е4",
+    "plan": "Е4",
+    "number": 4,
+    "floor": 1,
+    "area": "11.58",
+    "readiness": "ready"
+  },
+  "room-89": {
+    "litera": "Е4",
+    "plan": "Е4",
+    "number": 5,
+    "floor": 1,
+    "area": "3.54",
+    "readiness": "ready"
+  },
+  "room-90": {
+    "litera": "Е4",
+    "plan": "Е4",
+    "number": 6,
+    "floor": 1,
+    "area": "3.2",
+    "readiness": "ready"
+  },
+  "room-91": {
+    "litera": "Е3",
+    "plan": "Е3",
+    "number": 1,
+    "floor": 1,
+    "area": "6.1",
+    "readiness": null
+  },
+  "room-92": {
+    "litera": "Е3",
+    "plan": "Е3",
+    "number": 2,
+    "floor": 1,
+    "area": "9.3",
+    "readiness": null
+  },
+  "room-93": {
+    "litera": "Е3",
+    "plan": "Е3",
+    "number": 3,
+    "floor": 1,
+    "area": "16.7",
+    "readiness": null
+  },
+  "room-94": {
+    "litera": "Е3",
+    "plan": "Е3",
+    "number": 4,
+    "floor": 1,
+    "area": "8.7",
+    "readiness": null
+  },
+  "room-95": {
+    "litera": "Е3",
+    "plan": "Е3",
+    "number": 5,
+    "floor": 1,
+    "area": "0.9",
+    "readiness": null
+  },
+  "room-96": {
+    "litera": "Е3",
+    "plan": "Е3",
+    "number": 6,
+    "floor": 1,
+    "area": "11.3",
+    "readiness": null
+  },
+  "room-97": {
+    "litera": "Е2",
+    "plan": "Е2",
+    "number": 1,
+    "floor": 1,
+    "area": "7.3",
+    "readiness": null
+  },
+  "room-98": {
+    "litera": "Е2",
+    "plan": "Е2",
+    "number": 2,
+    "floor": 1,
+    "area": "25.1",
+    "readiness": null
+  },
+  "room-99": {
+    "litera": "Е2",
+    "plan": "Е2",
+    "number": 3,
+    "floor": 1,
+    "area": "6",
+    "readiness": null
+  },
+  "room-100": {
+    "litera": "Е2",
+    "plan": "Е2",
+    "number": 4,
+    "floor": 1,
+    "area": "1.6",
+    "readiness": null
+  },
+  "room-101": {
+    "litera": "Е1",
+    "plan": "Е1",
+    "number": 1,
+    "floor": 1,
+    "area": null,
+    "readiness": "closed"
+  },
+  "room-102": {
+    "litera": "Е1",
+    "plan": "Е1",
+    "number": 2,
+    "floor": 1,
+    "area": null,
+    "readiness": "closed"
+  },
+  "room-103": {
+    "litera": "Е1",
+    "plan": "Е1",
+    "number": 3,
+    "floor": 1,
+    "area": null,
+    "readiness": "closed"
+  },
+  "room-104": {
+    "litera": "И1",
+    "plan": "И1",
+    "number": 1,
+    "floor": 1,
+    "area": "10",
+    "readiness": null
+  },
+  "room-105": {
+    "litera": "И1",
+    "plan": "И1",
+    "number": 2,
+    "floor": 1,
+    "area": "21.9",
+    "readiness": null
+  },
+  "room-106": {
+    "litera": "И1",
+    "plan": "И1",
+    "number": 3,
+    "floor": 1,
+    "area": "50.6",
+    "readiness": null
+  },
+  "room-107": {
+    "litera": "И1",
+    "plan": "И1",
+    "number": 4,
+    "floor": 1,
+    "area": "5",
+    "readiness": null
+  },
+  "room-108": {
+    "litera": "И1",
+    "plan": "И1",
+    "number": 5,
+    "floor": 1,
+    "area": "3.1",
+    "readiness": null
+  },
+  "room-109": {
+    "litera": "И2",
+    "plan": "И2",
+    "number": 1,
+    "floor": 1,
+    "area": "24.8",
+    "readiness": null
+  },
+  "room-110": {
+    "litera": "И7",
+    "plan": "И7",
+    "number": 1,
+    "floor": 1,
+    "area": "63",
+    "readiness": null
+  },
+  "room-111": {
+    "litera": "И7",
+    "plan": "И7",
+    "number": 2,
+    "floor": 1,
+    "area": "82.5",
+    "readiness": null
+  },
+  "room-112": {
+    "litera": "И5",
+    "plan": "И5",
+    "number": 1,
+    "floor": 1,
+    "area": "16.7",
+    "readiness": "ready"
+  },
+  "room-113": {
+    "litera": "И4",
+    "plan": "И4",
+    "number": 1,
+    "floor": 1,
+    "area": "22.2",
+    "readiness": "ready"
+  },
+  "room-114": {
+    "litera": "И4",
+    "plan": "И4",
+    "number": 2,
+    "floor": 1,
+    "area": "50.6",
+    "readiness": "ready"
+  },
+  "room-115": {
+    "litera": "И3",
+    "plan": "И3",
+    "number": 1,
+    "floor": 1,
+    "area": "19.8",
+    "readiness": "ready"
+  },
+  "room-116": {
+    "litera": "И6",
+    "plan": "И6",
+    "number": 1,
+    "floor": 1,
+    "area": null,
+    "readiness": null
+  },
+  "room-117": {
+    "litera": "И6",
+    "plan": "И6",
+    "number": 2,
+    "floor": 1,
+    "area": null,
+    "readiness": null
+  },
+  "room-118": {
+    "litera": "И6",
+    "plan": "И6",
+    "number": 3,
+    "floor": 1,
+    "area": null,
+    "readiness": null
+  },
+  "room-119": {
+    "litera": "И6",
+    "plan": "И6",
+    "number": 4,
+    "floor": 1,
+    "area": null,
+    "readiness": null
+  },
+  "room-120": {
+    "litera": "И8",
+    "plan": "И8",
+    "number": 1,
+    "floor": 1,
+    "area": null,
+    "readiness": null
+  },
+  "room-121": {
+    "litera": "И8",
+    "plan": "И8",
+    "number": 2,
+    "floor": 1,
+    "area": null,
+    "readiness": null
+  },
+  "room-122": {
+    "litera": "О2",
+    "plan": "О2",
+    "number": 1,
+    "floor": 1,
+    "area": "70.1",
+    "readiness": null
+  },
+  "room-123": {
+    "litera": "О2",
+    "plan": "О2",
+    "number": 2,
+    "floor": 1,
+    "area": "27.5",
+    "readiness": null
+  },
+  "room-124": {
+    "litera": "О1",
+    "plan": "О1",
+    "number": 1,
+    "floor": 1,
+    "area": "71.7",
+    "readiness": null
+  },
+  "room-125": {
+    "litera": "О1",
+    "plan": "О1",
+    "number": 2,
+    "floor": 1,
+    "area": "13.3",
+    "readiness": null
+  },
+  "room-126": {
+    "litera": "А",
+    "plan": "А",
+    "number": 1,
+    "floor": 1,
+    "area": "284.6",
+    "readiness": null
+  },
+  "room-127": {
+    "litera": "Н1",
+    "plan": "Н1",
+    "number": 1,
+    "floor": 1,
+    "area": "120",
+    "readiness": null
+  },
+  "room-128": {
+    "litera": "Н2",
+    "plan": "Н2",
+    "number": 1,
+    "floor": 1,
+    "area": "97",
+    "readiness": null
+  },
+  "room-129": {
+    "litera": "Н2",
+    "plan": "Н2",
+    "number": 2,
+    "floor": 1,
+    "area": "50",
+    "readiness": null
+  },
+  "room-130": {
+    "litera": "Н2",
+    "plan": "Н2",
+    "number": 3,
+    "floor": 1,
+    "area": "3",
+    "readiness": null
+  },
+  "room-131": {
+    "litera": "Р1",
+    "plan": "Р1",
+    "number": 1,
+    "floor": 1,
+    "area": "26.8",
+    "readiness": null
+  },
+  "room-132": {
+    "litera": "Р2",
+    "plan": "Р2",
+    "number": 1,
+    "floor": 1,
+    "area": "5.8",
+    "readiness": "ready"
+  },
+  "room-133": {
+    "litera": "Р2",
+    "plan": "Р2",
+    "number": 2,
+    "floor": 1,
+    "area": "24.1",
+    "readiness": "ready"
+  },
+  "room-134": {
+    "litera": "Р2",
+    "plan": "Р2",
+    "number": 3,
+    "floor": 1,
+    "area": "17.4",
+    "readiness": "ready"
+  },
+  "room-135": {
+    "litera": null,
+    "plan": "T2",
+    "number": 14,
+    "floor": 1,
+    "area": "1.21",
+    "readiness": "tech"
+  },
+  "room-136": {
+    "litera": "Ж1",
+    "plan": "Ж1",
+    "number": 1,
+    "floor": 1,
+    "area": null,
+    "readiness": null
+  },
+  "room-137": {
+    "litera": "З",
+    "plan": "З",
+    "number": 1,
+    "floor": 1,
+    "area": null,
+    "readiness": "build"
+  },
+  "room-138": {
+    "litera": "Е8",
+    "plan": "Е8",
+    "number": 1,
+    "floor": 1,
+    "area": null,
+    "readiness": "tech"
+  },
+  "room-139": {
+    "litera": null,
+    "plan": "T1",
+    "number": 1,
+    "floor": 1,
+    "area": null,
+    "readiness": "tech"
+  },
+  "room-140": {
+    "litera": null,
+    "plan": "T3",
+    "number": 1,
+    "floor": 1,
+    "area": null,
+    "readiness": "tech"
+  },
+  "room-141": {
+    "litera": null,
+    "plan": "T4",
+    "number": 1,
+    "floor": 1,
+    "area": null,
+    "readiness": "tech"
+  },
+  "room-142": {
+    "litera": null,
+    "plan": "T6",
+    "number": 1,
+    "floor": 1,
+    "area": null,
+    "readiness": "tech"
+  },
+  "room-143": {
+    "litera": "Е1",
+    "plan": "Е1",
+    "number": 4,
+    "floor": 1,
+    "area": null,
+    "readiness": "closed"
+  },
+  "room-144": {
+    "litera": "Е1",
+    "plan": "Е1",
+    "number": 5,
+    "floor": 1,
+    "area": null,
+    "readiness": "closed"
+  },
+  "room-145": {
+    "litera": "Е1",
+    "plan": "Е1",
+    "number": 6,
+    "floor": 1,
+    "area": null,
+    "readiness": "closed"
+  },
+  "room-146": {
+    "litera": "К1",
+    "plan": "К1",
+    "number": 3,
+    "floor": 1,
+    "area": null,
+    "readiness": null
+  }
+}

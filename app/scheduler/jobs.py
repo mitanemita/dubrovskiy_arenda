@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import ChargeStatus, ChargeType, LeaseStatus, NotifChannel
@@ -16,6 +16,7 @@ from app.domain import billing
 from app.domain.allocation import charge_status
 from app.services import (
     billing_service,
+    directory_service,
     expense_service,
     notification_service,
     task_service,
@@ -32,12 +33,12 @@ async def generate_fixed_expenses(session: AsyncSession, today: date) -> dict:
     return {"fixed_expenses": created}
 
 
-async def _active_leases(session: AsyncSession) -> list[tuple[Lease, int]]:
+async def _active_leases(session: AsyncSession, today: date) -> list[tuple[Lease, int]]:
     """Активные договоры вместе с landlord_id (через арендатора)."""
     result = await session.execute(
         select(Lease, Tenant.landlord_id)
         .join(Tenant, Tenant.id == Lease.tenant_id)
-        .where(Lease.status == LeaseStatus.active)
+        .where(Lease.status == LeaseStatus.active, or_(Lease.end_date.is_(None), Lease.end_date >= today))
     )
     return [(row[0], row[1]) for row in result.all()]
 
@@ -51,7 +52,7 @@ async def generate_period_charges(session: AsyncSession, today: date) -> dict:
     period = billing_service.period_start(today)
     stats = {"rent": 0, "electricity": 0, "missing_readings": 0}
 
-    for lease, landlord_id in await _active_leases(session):
+    for lease, landlord_id in await _active_leases(session, today):
         rent = await billing_service.create_rent_charge(session, lease, period)
         if rent.status == ChargeStatus.draft:
             rent.status = ChargeStatus.issued
@@ -145,12 +146,42 @@ async def generate_task_reminders(session: AsyncSession, today: date) -> int:
     return count
 
 
+async def process_lease_ends(session: AsyncSession, today: date) -> dict:
+    """Remind once per end date and move expired leases to history."""
+    rows = (await session.execute(
+        select(Lease, Tenant.landlord_id, Tenant.name)
+        .join(Tenant, Tenant.id == Lease.tenant_id)
+        .where(Lease.status == LeaseStatus.active, Lease.end_date <= today + timedelta(days=30),
+               or_(Lease.end_date < today, Lease.end_reminded_for.is_(None),
+                   Lease.end_reminded_for != Lease.end_date))
+        .order_by(Lease.id).with_for_update(of=Lease)
+    )).all()
+    stats = {"lease_reminders": 0, "leases_ended": 0}
+    for lease, landlord_id, tenant in rows:
+        end = lease.end_date
+        if end < today or lease.end_reminded_for == end:
+            continue
+        days = (end - today).days
+        await notification_service.enqueue(
+            session, landlord_id=landlord_id, channel=NotifChannel.telegram,
+            type=notification_service.LEASE_NOTIF_TYPE,
+            subject=f"Окончание договора №{lease.contract_no}",
+            body=f"{tenant} · Дата окончания: {end:%d.%m.%Y} · Осталось дней: {days}",
+            related_lease_id=lease.id,
+        )
+        lease.end_reminded_for = end
+        stats["lease_reminders"] += 1
+    stats["leases_ended"] = await directory_service.end_expired_leases(session, [row[0] for row in rows], today)
+    return stats
+
+
 async def run_daily(session: AsyncSession, today: date) -> dict:
     """Ежедневно: напоминания по задачам и просрочка (пересчёт пени + статус overdue)."""
     stats = {"overdue": 0, "task_reminders": 0}
+    stats.update(await process_lease_ends(session, today))
     stats["task_reminders"] = await generate_task_reminders(session, today)
 
-    for lease, _landlord_id in await _active_leases(session):
+    for lease, _landlord_id in await _active_leases(session, today):
         for period in await _unpaid_periods(session, lease.id):
             outstanding = await billing_service.outstanding_principal(session, lease.id, period)
             if outstanding <= 0:

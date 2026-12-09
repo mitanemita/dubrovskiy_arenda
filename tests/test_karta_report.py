@@ -278,10 +278,8 @@ async def test_l_plan_and_room_data_in_rendered_map(session, landlord):
     text = html.decode()
     card = re.search(r'<div class="info a1" id="i-Л".*?</div></div>', text).group(0)
     assert 'id="p-Л"' in text and 'body:has(#i-Л:target) #p-Л{display:block}' in text
-    assert len(re.findall(r'<li><span>Помещение \d+', card)) == 7
-    assert '29,52 м²' in card and '61,4 м²' in card and 'приблизительно' not in card
-    assert 'Нормальное' in card and 'Вода, туалет, свет' in card and 'Стандартные' in card
-    assert 'Производство, склад' in card and 'Плохой' in card
+    assert "154,1 м²" in card
+    assert "29,52 м²" not in card and "Вода, туалет, свет" not in card
 
 
 async def test_e4_plan_and_room_data_survive_database_render(session, landlord):
@@ -293,8 +291,7 @@ async def test_e4_plan_and_room_data_survive_database_render(session, landlord):
     text = html.decode()
     card = re.search(r'<div class="info a1" id="i-Е4".*?</div></div>', text).group(0)
     assert 'id="p-Е4"' in text and 'body:has(#i-Е4:target) #p-Е4{display:block}' in text
-    assert len(re.findall(r'<li><span>Помещение \d+', card)) == 6
-    assert '39,2 м²' in card and '11,58 м²' in card and '3,54 м²' in card
+    assert "39,2 м²" not in card and "11,58 м²" not in card
     assert '<span>Площадь</span><span>71,32 м²</span>' in card
 
 
@@ -307,12 +304,7 @@ async def test_k3_plan_and_details_survive_database_render(session, landlord):
     text = html.decode()
     card = re.search(r'<div class="info a1" id="i-К3".*?</div></div>', text).group(0)
     assert 'id="p-К3"' in text and 'body:has(#i-К3:target) #p-К3{display:block}' in text
-    assert len(re.findall(r'<li><span>Помещение \d+', card)) == 5
-    assert '57 м²' in card and '36 м²' in card and '16,3 м²' in card
-    assert '<span>Состояние</span><span>Плохое</span>' in card
-    assert '<span>Внешний вид</span><span>Плохой</span>' in card
-    assert 'Свет' in card
-    assert 'Распашные' in card and 'Производство или склад' in card
+    assert "57 м²" not in card and "Распашные" not in card
     assert '<span>Площадь</span><span>158,9 м²</span>' in card
 
 
@@ -358,16 +350,12 @@ async def test_i7_plan_and_room_data_survive_database_render(session, landlord):
     text = html.decode()
     card = re.search(r'<div class="info a1" id="i-И7".*?</div></div>', text).group(0)
     assert 'id="p-И7"' in text and 'body:has(#i-И7:target) #p-И7{display:block}' in text
-    assert len(re.findall(r'<li><span>Помещение \d+', card)) == 2
-    assert '63 м²' in card and '82,5 м²' in card
+    assert "63 м²" not in card and "82,5 м²" not in card
     assert '<span>Площадь</span><span>145,5 м²</span>' in card
 
 
-@pytest.mark.parametrize("litera,area,count,first,second", [
-    ("П", "130.30", 3, [1], [2, 3]),
-    ("Д", "200.70", 11, list(range(1, 10)), [10, 11]),
-])
-async def test_two_floor_rooms_keep_total_count_and_show_selected_floor(session, landlord, litera, area, count, first, second):
+@pytest.mark.parametrize("litera,area", [("П", "130.30"), ("Д", "200.70")])
+async def test_both_floors_show_database_area_without_template_rooms(session, landlord, litera, area):
     p = await directory_service.create_premises(session, landlord_id=landlord.id, label=litera, litera=litera)
     await session.flush()
     await directory_service.update_premises_field(session, p.id, "site", "Краснодар")
@@ -375,11 +363,10 @@ async def test_two_floor_rooms_keep_total_count_and_show_selected_floor(session,
     await session.flush()
     html, _ = await karta_service.render_html(session, landlord.id)
     text = html.decode()
-    for prefix, numbers in (("i", first), ("j", second)):
+    for prefix in ("i", "j"):
         card = re.search(rf'<div class="info a[12]" id="{prefix}-{litera}".*?</div></div>', text).group(0)
-        assert f'<span>Помещений (2 этажа)</span><span>{count}</span>' in card
         assert f'<span>Площадь</span><span>{area.rstrip("0").replace(".", ",")} м²</span>' in card
-        assert [int(n) for n in re.findall(r'<li><span>Помещение (\d+)', card)] == numbers
+        assert not re.findall(r'<li><span>Помещение (\d+)', card)
 
 
 async def test_e8_remains_technical_even_if_database_has_old_data(session, landlord):
@@ -472,3 +459,60 @@ async def test_missing_or_ambiguous_area_does_not_invent_fact_rate(session, land
     html, _ = await karta_service.render_html(session, landlord.id)
     assert "Первый" in html.decode() and "Второй" in html.decode()
     assert "не рассчитана" in html.decode()
+
+
+async def test_live_room_and_occupancy_move_with_litera(session, landlord):
+    room = await _lease(session, landlord.id, litera="Д", label="Склад & офис", rent="7000")
+    await directory_service.update_premises_field(session, room.id, "area", "21.4")
+    await session.flush()
+    initial, _ = await karta_service.build_data(session, landlord.id)
+    previous = {item["id"]: item for item in initial}
+    assert previous["Д"]["db_rooms"][0]["label"] == "Склад & офис"
+    assert previous["Д"]["db_rooms"][0]["area"] == "21.4"
+    assert previous["Д"]["status"] == "busy"
+
+    await directory_service.update_premises_field(session, room.id, "litera", "К3")
+    await session.flush()
+    moved, _ = await karta_service.build_data(session, landlord.id)
+    current = {item["id"]: item for item in moved}
+    assert not current["Д"]["db_rooms"]
+    assert current["Д"]["status"] == "unknown"
+    assert current["К3"]["db_rooms"][0]["occupied"]
+    assert current["К3"]["status"] == "busy"
+    html, _ = await karta_service.render_html(session, landlord.id)
+    assert "Склад &amp; офис" in html.decode()
+
+
+async def test_technical_map_binding_survives_directory_changes(session, landlord):
+    import json
+
+    room = await directory_service.create_premises(
+        session, landlord_id=landlord.id, label="Склад </script><script>", litera="К1",
+    )
+    unbound = await directory_service.create_premises(
+        session, landlord_id=landlord.id, label="Без контура", litera="К1",
+    )
+    await session.flush()
+    for item in (room, unbound):
+        await directory_service.update_premises_field(session, item.id, "site", "Краснодар")
+    room.map_contour_id = "room-60"
+
+    async def room_data():
+        await session.flush()
+        html = (await karta_service.render_technical_html(session, landlord.id)).decode()
+        match = karta_service.TECHNICAL_DATA.search(html)
+        raw = html[match.end(1):match.start(2)]
+        assert "<" not in raw
+        return {entry["id"]: entry for entry in json.loads(raw)["rooms"]}
+
+    room.area, room.readiness = Decimal("118.50"), "ready"
+    before = await room_data()
+    assert before[room.id]["status"] == "free"
+    assert before[room.id]["area"] == "118.50"
+    assert before[unbound.id]["contour_id"] is None
+
+    room.litera, room.area, room.readiness = "К9", Decimal("122.25"), "notready"
+    after = await room_data()
+    assert after[room.id] == {**before[room.id], "litera": "К9", "area": "122.25", "status": "notready",
+                              "readiness": "notready"}
+    assert after[unbound.id]["litera"] == "К1"

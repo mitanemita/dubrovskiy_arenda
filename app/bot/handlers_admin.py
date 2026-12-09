@@ -33,19 +33,19 @@ from aiogram.types import (
 )
 from sqlalchemy import select
 
+from app.bot.access import is_admin as _is_admin, landlord_id as _landlord_id
 from app.config import get_settings
 from app.services import karta_link
 from app.utils.logger import logger
 from app.bot.keyboards import cancel_kb, finance_back_kb, finance_menu_kb, main_menu_kb
 from app.db.base import async_session_factory
-from app.db.enums import ChargeType, DataSource, ExpenseCategory, LeaseStatus, UserRole
+from app.db.enums import ChargeType, DataSource, ExpenseCategory, LeaseStatus
 from app.db.models import Charge, Lease, Meter, MeterReading, Premises, StandaloneReceipt, Tenant, User
 from app.services import (
     adjustment_service,
     billing_service,
     expense_service,
     karta_service,
-    landlord_service,
     payment_service,
     reading_service,
     report_service,
@@ -221,22 +221,6 @@ class PayFSM(StatesGroup):
 class IncomeFSM(StatesGroup):
     cash = State()
     electricity = State()
-
-
-async def _landlord_id(session, tg_id: int) -> int | None:
-    """landlord_id оператора: по пользователю, иначе единственный арендодатель."""
-    result = await session.execute(select(User.landlord_id).where(User.tg_id == tg_id))
-    lid = result.scalar_one_or_none()
-    if lid is not None:
-        return lid
-    return await landlord_service.get_default_landlord_id(session)
-
-
-async def _is_admin(session, tg_id: int) -> bool:
-    if tg_id in get_settings().admin_ids:
-        return True
-    user = (await session.execute(select(User).where(User.tg_id == tg_id, User.is_active.is_(True)))).scalar_one_or_none()
-    return user is not None and user.role in (UserRole.owner, UserRole.admin)
 
 
 def _notif_banner(count: int) -> str:

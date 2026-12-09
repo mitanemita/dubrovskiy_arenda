@@ -30,7 +30,10 @@ async def tenant_payment_status(session: AsyncSession, landlord_id: int, period:
         select(Lease.id, Tenant.name, Tenant.phone, Premises.label)
         .join(Tenant, Tenant.id == Lease.tenant_id)
         .join(Premises, Premises.id == Lease.premises_id)
-        .where(Tenant.landlord_id == landlord_id, Lease.status == LeaseStatus.active)
+        .where(Tenant.landlord_id == landlord_id, or_(
+            Lease.status == LeaseStatus.active,
+            select(Charge.id).where(Charge.lease_id == Lease.id, Charge.period == period).exists(),
+        ))
         .order_by(Tenant.name)
     )).all()
 
@@ -118,7 +121,7 @@ async def monthly_summary(session: AsyncSession, landlord_id: int, period: date)
         "standalone_income": Decimal(str(standalone)),
         "expense": Decimal(str(expense)),
         "electricity": Decimal(str(elec)),
-        "debtors": status["unpaid"],
+        "debtors": sum(row["debt"] > 0 for row in status["rows"]),
         "total_debt": status["total_debt"],
         "leases": status["total"],
     }
