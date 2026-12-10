@@ -4,7 +4,6 @@ from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 import json
-import os
 import re
 
 from multidict import MultiDict
@@ -14,9 +13,8 @@ import pytest_asyncio
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.config import get_settings
 from app.db.enums import ExpenseCategory, LeaseStatus, OrgType
 from app.db.models import Adjustment, Charge, Expense, Landlord, Lease, Payment, PaymentAllocation, Premises, StandaloneReceipt, Task, WebAccessKey
 from app.scheduler import jobs
@@ -27,16 +25,10 @@ from app.web.keys import consume_key, digest_key, issue_key, key_owner, record_m
 
 
 @pytest_asyncio.fixture
-async def web_session(session):
-    if os.environ.get("CABINET_POSTGRES_TEST") == "1":
-        engine = create_async_engine(get_settings().sqlalchemy_dsn, pool_pre_ping=True)
-        try:
-            sessions = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
-            async with sessions() as pg_session:
-                yield pg_session
-        finally:
-            await engine.dispose()
-    else:
+async def web_session(postgres_engine, migrate):
+    await migrate("upgrade", "head")
+    sessions = async_sessionmaker(postgres_engine, expire_on_commit=False, autoflush=False)
+    async with sessions() as session:
         yield session
 
 
@@ -886,12 +878,8 @@ async def test_manual_finance_form_is_idempotent(operator_cabinet, monkeypatch, 
     assert (await post({**data, "submission": submission_key(html, other_path)})).status == 422
 
     original = {**data, "submission": submission_key(html, path)}
-    if session.get_bind().dialect.name == "postgresql":
-        first, repeat = await asyncio.gather(post(original), post(original))
-        assert sorted((first.status, repeat.status)) == [303, 422]
-    else:
-        assert (await post(original)).status == 303
-        assert (await post(original)).status == 422
+    first, repeat = await asyncio.gather(post(original), post(original))
+    assert sorted((first.status, repeat.status)) == [303, 422]
 
     new_html = await (await client.get(page_url)).text()
     assert (await post({**data, "submission": submission_key(new_html, path)})).status == 303
