@@ -889,6 +889,64 @@ async def operator_cabinet(web_session, monkeypatch):
         yield client, session, owner.id, other.id
 
 
+async def test_change_contract_target_by_whole_litera(operator_cabinet):
+    from app.db.models import PropertySite
+
+    client, db, owner_id, other_id = operator_cabinet
+    site = PropertySite(landlord_id=owner_id, name="Краснодар")
+    second = PropertySite(landlord_id=owner_id, name="Северная база")
+    db.add_all([site, second])
+    await db.flush()
+    group = Premises(landlord_id=owner_id, label="Краснодар О2", litera="О2")
+    tenant = await directory_service.create_tenant(
+        db, landlord_id=owner_id, name="Арендатор литеры", type=OrgType.ooo, inn="7182910041",
+    )
+    db.add(group)
+    await db.flush()
+    source = [Premises(landlord_id=owner_id, site_id=site.id, litera="О2", label=f"Стартовый склад №{number}",
+                       lease_scope_id=group.id) for number in (1, 2)]
+    target = [Premises(landlord_id=owner_id, site_id=site.id, litera="К5", label=f"Новый склад №{number}")
+              for number in (1, 2)]
+    elsewhere = Premises(landlord_id=owner_id, site_id=second.id, litera="К5", label="Другой склад")
+    unassigned = Premises(landlord_id=owner_id, label="Склад без литеры")
+    foreign = Premises(landlord_id=other_id, litera="У9", label="Чужой склад")
+    db.add_all([*source, *target, elsewhere, unassigned, foreign])
+    await db.flush()
+    lease = await directory_service.create_lease(
+        db, tenant_id=tenant.id, premises_id=group.id, contract_no="Переезд между литерами",
+        contract_date=date(2025, 1, 1), rent_amount=Decimal("9000"),
+    )
+    charge = await billing_service.create_rent_charge(db, lease, date(2025, 1, 1))
+    await db.flush()
+    lease_url = f"/app/directory/leases/{lease.id}"
+    charge_id = charge.id
+    old_choice, new_choice = f"litera:{site.id}:О2", f"litera:{site.id}:К5"
+    await db.commit()
+
+    page = await (await client.get(lease_url)).text()
+    assert f'<option value="{old_choice}" selected>Литера О2</option>' in page
+    assert f'<option value="{new_choice}" >Литера К5 · Краснодар</option>' in page
+    assert "Литера К5 · Северная база" in page
+    assert all(room.label not in page for room in [*source, *target, elsewhere, unassigned, foreign])
+
+    fields = {"premises_id": new_choice, "rent_amount": "9000", "payment_day": "5"}
+    result = await client.post(lease_url, data=fields, allow_redirects=False)
+    assert result.status == 303
+    parent_id = lease.premises_id
+    assert parent_id != group.id and parent_id not in {room.id for room in target}
+    assert all(room.lease_scope_id == parent_id for room in target)
+    assert elsewhere.lease_scope_id is None and all(room.lease_scope_id == group.id for room in source)
+    occupants = await directory_service.active_occupants(db, owner_id)
+    assert all(occupants.get(room.id) == [tenant.name] for room in target)
+    assert not any(room.id in occupants for room in [*source, elsewhere])
+    assert (await db.get(Charge, charge_id)).lease_id == lease.id
+
+    result = await client.post(lease_url, data=fields, allow_redirects=False)
+    assert result.status == 303 and lease.premises_id == parent_id
+    result = await client.post(lease_url, data={**fields, "premises_id": "litera:0:У9"}, allow_redirects=False)
+    assert result.status == 422
+
+
 @pytest.mark.parametrize("kind,model", [("receipt", StandaloneReceipt), ("expense", Expense)])
 async def test_manual_finance_form_is_idempotent(operator_cabinet, monkeypatch, kind, model):
     client, session, owner_id, _ = operator_cabinet

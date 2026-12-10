@@ -116,6 +116,7 @@ async def directory(request):
     leases = await service.list_leases(db, landlord)
     meters = await service.list_meters(db, landlord)
     premises_names = {x.id: service.premises_title(x) for x in premises}
+    premises_literas = {x.id: x.litera for x in premises if x.litera}
     occupancy = request.query.get("occupancy", "all")
     if occupancy in {"free", "occupied"}:
         premises = [x for x in premises if bool(occupants.get(x.id) or x.is_occupied) == (occupancy == "occupied")]
@@ -124,6 +125,8 @@ async def directory(request):
     current_leases, archived_leases = [], []
     for lease in leases:
         labels = [tenant_names.get(lease.tenant_id)]
+        if litera := premises_literas.get(lease.premises_id):
+            labels.append(f"Литера {litera}")
         if lease.end_date:
             labels.append(f"Окончание {lease.end_date:%d.%m.%Y}")
         row = (lease.id, lease.contract_no, " · ".join(label for label in labels if label), "")
