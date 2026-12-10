@@ -72,11 +72,9 @@ button:disabled { opacity: .48; cursor: default; }
 .quiet { color: inherit; background: transparent; border-color: #94aea488; }
 .secondary { color: var(--ink); background: #eaf3ed; border-color: #d9e8dd; }
 .notice { color: #8e3627; }
-.lease-expiry {
-    padding: clamp(1rem, 3vw, 2rem); border-radius: var(--radius);
-    color: #fff; background: #a71926;
-}
-.lease-expiry h2 { font-size: clamp(1.35rem, 4vw, 2.15rem); }
+.lease-expiry p:last-child { margin-bottom: 0; }
+.lease-expiry--soon { padding: clamp(1rem, 3vw, 2rem); color: #fff; background: #a71926; border-color: #a71926; }
+.lease-expiry--soon h2 { font-size: clamp(1.35rem, 4vw, 2.15rem); }
 .lease-expiry ul { margin: 0; padding: 0; list-style: none; }
 .lease-expiry li {
     display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem;

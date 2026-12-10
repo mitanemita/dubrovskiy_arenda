@@ -57,19 +57,23 @@ async def dashboard(request):
     unread = await task_service.count_task_notifications(db, landlord)
     today = finance_forms.today()
     expiring = await directory_service.expiring_leases(db, landlord, today)
-    alert = ""
+    alert_class = "panel lease-expiry"
+    alert_title = "Сроки договоров"
+    alert_content = '<p>В ближайший месяц договоры не истекают.</p>'
     if expiring:
+        alert_class += " lease-expiry--soon"
+        alert_title = "Скоро истекают договоры"
         rows = "".join(
             f'<li><a href="/app/directory/leases/{lease.id}">Договор №{e(lease.contract_no)} · {e(tenant)}</a>'
             f'<span><time datetime="{lease.end_date.isoformat()}">{lease.end_date:%d.%m.%Y}</time> · '
             f'{"истекает сегодня" if lease.end_date == today else f"осталось дней: {(lease.end_date - today).days}"}'
             '</span></li>' for lease, tenant in expiring
         )
-        alert = ('<section class="lease-expiry" aria-labelledby="lease-expiry-title">'
-                 '<h2 id="lease-expiry-title">Истекает срок аренды</h2>'
-                 f'<ul>{rows}</ul></section>')
+        alert_content = f'<ul>{rows}</ul>'
     return page("Обзор", f"""<div class="section-head"><h1>Обзор</h1><a href="/app/tasks/inbox">Напоминания ({unread})</a></div>
-<div class="stack">{alert}{stats(summary)}<section class="panel"><h2>Рабочие разделы</h2>
+<div class="stack"><section class="{alert_class}" aria-labelledby="lease-expiry-title">
+<h2 id="lease-expiry-title">{alert_title}</h2>{alert_content}</section>
+{stats(summary)}<section class="panel"><h2>Рабочие разделы</h2>
 <div class="grid quick-links"><a href="/app/finance/contracts">Отметить оплату</a><a href="/app/tasks">Открыть задачи</a>
 <a href="/app/finance">Расходы и показания</a><a href="/app/map">Посмотреть карту</a></div></section></div>""", signed_in=True)
 

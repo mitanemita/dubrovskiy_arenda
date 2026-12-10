@@ -7,7 +7,7 @@ from aiohttp import web
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.db.enums import OrgType
+from app.db.enums import LeaseStatus, OrgType
 from app.db.models import Landlord, Lease, Meter, Premises, PropertySite, Tenant
 from app.services import directory_service as service
 from app.services import karta_service, technical_seed
@@ -76,6 +76,19 @@ def lease_end_from_term(start, months):
         return service.shift_months(start, int(months))
     except ValueError as exc:
         raise ValueError("Укажите допустимый срок договора.") from exc
+
+
+def lease_actions(lease, path, day):
+    finish = ""
+    if lease.status == LeaseStatus.active and (lease.start_date or lease.contract_date) <= day:
+        finish = f'''<details><summary class="button secondary">Завершить договор</summary>
+<p>Договор сразу перейдёт в историю. Начисления и оплаты останутся доступны.</p>
+<form method="post" action="{path}" data-inline>
+<button name="action" value="finish">Подтвердить завершение</button></form></details>'''
+    return f'''<section class="panel stack">{finish}<details><summary class="button secondary">Удалить договор</summary>
+<p>Удалить можно договор без начислений и оплат.</p>
+<form method="post" action="{path}" data-inline>
+<button name="action" value="delete">Подтвердить удаление</button></form></details></section>'''
 
 
 async def owned(request, kind, key, *, lock=False):
@@ -151,13 +164,15 @@ async def edit(request):
                                        {key: getattr(obj, key, "") for key in ("serial_no", "label", "coefficient")}, required=())
     action = f"/app/directory/{kind}/{record_id or 'new'}"
     delete = ""
-    if record_id:
+    if kind == "leases" and obj:
+        delete = lease_actions(obj, action, today())
+    elif record_id:
         delete = f"""<section class="panel"><details><summary>Удаление записи</summary>
 <p>Связанные записи могут быть удалены вместе с этой записью. Действие необратимо.</p>
 <form method="post" action="{action}" data-inline><label>Введите УДАЛИТЬ<input name="confirmation" required autocomplete="off"></label>
 <button name="action" value="delete">Подтвердить удаление</button></form></details></section>"""
-    title = TITLES[kind]
-    return page(title, f"""<div class="section-head"><h1>{title}</h1><a href="/app/directory">Справочники</a></div>
+    title = f"Договор №{obj.contract_no}" if kind == "leases" and obj else TITLES[kind]
+    return page(title, f"""<div class="section-head"><h1>{e(title)}</h1><a href="/app/directory">Справочники</a></div>
 <div class="stack" data-directory-content><section class="panel">
 <form method="post" action="{action}" data-inline><div class="grid">{fields_html}</div>
 <button>Сохранить</button></form></section>{delete}</div>""", signed_in=True)
@@ -179,10 +194,15 @@ async def save(request):
         await db.scalar(select(Landlord.id).where(Landlord.id == landlord).with_for_update())
     obj = await owned(request, kind, int(record_id), lock=True) if record_id else None
     try:
-        if data.get("action") == "delete":
-            if obj is None or value(data, "confirmation") != "УДАЛИТЬ":
+        action = data.get("action")
+        if action == "delete":
+            if obj is None or (kind != "leases" and value(data, "confirmation") != "УДАЛИТЬ"):
                 raise ValueError("Подтвердите удаление записи.")
             await DELETE[kind](db, obj.id)
+        elif action == "finish":
+            if kind != "leases" or obj is None:
+                raise web.HTTPBadRequest()
+            await service.end_lease_early(db, obj, today())
         elif kind == "premises":
             raw_area = value(data, "area")
             area = amount(raw_area) if raw_area else None
@@ -229,13 +249,15 @@ async def save(request):
         else:
             premises = await owned(request, "premises", object_id(data, "premises_id"))
             if kind == "leases":
+                current_day = today()
                 day = object_id(data, "payment_day")
                 rent = amount(value(data, "rent_amount"))
                 months = value(data, "lease_months")
                 if obj:
-                    if months:
-                        await service.set_lease_end(db, obj, lease_end_from_term(obj.start_date or obj.contract_date, months))
                     await service.update_lease(db, obj.id, rent_amount=rent, payment_day=day, premises_id=premises.id)
+                    if months:
+                        end_date = lease_end_from_term(obj.start_date or obj.contract_date, months)
+                        await service.set_lease_end(db, obj, end_date, today=current_day)
                 else:
                     tenant = await owned(request, "tenants", object_id(data, "tenant_id"))
                     try:
@@ -246,7 +268,7 @@ async def save(request):
                     obj = await service.create_lease(db, tenant_id=tenant.id, premises_id=premises.id,
                                                      rent_amount=rent, payment_day=day, contract_date=contract_date,
                                                      contract_no=value(data, "contract_no"), end_date=end_date)
-                await service.end_expired_leases(db, [obj], today())
+                await service.end_expired_leases(db, [obj], current_day)
             else:
                 raw = value(data, "coefficient").replace(",", ".")
                 if raw and not re.fullmatch(r"[0-9]{1,2}(?:\.[0-9]{1,4})?", raw):

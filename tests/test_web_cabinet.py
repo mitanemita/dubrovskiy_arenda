@@ -286,7 +286,7 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         deleted = await client.post(contract_path, headers=headers,
                                     data={"confirmation": "УДАЛИТЬ", "action": "delete"}, allow_redirects=False)
         assert deleted.status == 422
-        assert "Укажите срок договора" in await deleted.text()
+        assert "Договор с начислениями или оплатами" in await deleted.text()
         assert (await client.get(contract_path, headers=headers, allow_redirects=False)).status == 200
 
 
@@ -359,17 +359,17 @@ async def test_lease_term_and_dashboard_warning(web_session, monkeypatch):
             lease = await db.scalar(select(Lease).where(Lease.tenant_id == tenant.id, Lease.contract_no == number))
             assert lease.end_date == expected
 
-        assert 'class="lease-expiry"' not in await dashboard()
+        assert 'class="panel lease-expiry"' in await dashboard()
         current_day = date(2026, 2, 28)
         body = await dashboard()
-        assert body.index('class="lease-expiry"') < body.index('class="metric"')
+        assert body.index('class="panel lease-expiry lease-expiry--soon"') < body.index('class="metric"')
         assert "Стандарт" in body and "Другой срок" in body and "Аренда &lt;склад&gt;" in body
         assert "Дальний срок" not in body and "Чужой договор" not in body
         current_day = date(2026, 3, 31)
         body = await dashboard()
         assert "Стандарт" not in body and "истекает сегодня" in body
         current_day = date(2026, 4, 2)
-        assert 'class="lease-expiry"' not in await dashboard()
+        assert 'class="panel lease-expiry"' in await dashboard()
 
         # A saved date outside the month selector's options survives an unrelated edit.
         lease.end_date = date(2027, 1, 28)
@@ -456,7 +456,7 @@ async def test_move_out_preserves_partial_payment_and_blocks_deletion(web_sessio
         payments = f"/app/finance/contracts/{lease_id}"
         rejected = await post(card, delete_form)
         assert rejected.status == 422
-        assert "Укажите срок договора" in await rejected.text()
+        assert "Договор с начислениями или оплатами" in await rejected.text()
         page = await client.get(f"{payments}?month=2025-01", headers=headers)
         submission = re.search(r'name="submission" value="([^"]+)"', await page.text())[1]
         paid = await post(payments, {
@@ -486,10 +486,38 @@ async def test_move_out_preserves_partial_payment_and_blocks_deletion(web_sessio
         assert f'id="directory-lease-history-{lease_id}"' in body
         assert (f'id="directory-premises-{premises_id}"' in body) == (not other_active)
 
+        restored = await post(card, {**lease_fields, "lease_months": "2"})
+        assert restored.status == 303
+        lease = await db.get(Lease, lease_id)
+        assert lease.status == LeaseStatus.active and lease.end_date == date(2025, 3, 1)
+        assert (await db.get(Premises, premises_id)).is_occupied
+        body = await (await client.get("/app/directory", headers=headers)).text()
+        assert f'id="directory-leases-{lease_id}"' in body
+        assert f'id="directory-lease-history-{lease_id}"' not in body
+        body = await (await client.get("/app/", headers=headers)).text()
+        assert 'class="panel lease-expiry lease-expiry--soon"' in body
+        assert f'<a href="{card}">Договор №Выезд' in body
+        actions = await (await client.get(card, headers=headers)).text()
+        assert "Подтвердить завершение" in actions and "Подтвердить удаление" in actions
+        assert 'name="confirmation"' not in actions
+        await jobs.process_lease_ends(db, current_day)
+        await db.commit()
+
+        finished = await post(card, {"action": "finish"})
+        assert finished.status == 303
+        assert lease.status == LeaseStatus.ended and lease.end_date == current_day
+        assert (await db.get(Premises, premises_id)).is_occupied == other_active
+        assert (await post(card, {"action": "finish"})).status == 303
+        assert lease.end_date == current_day
+        body = await (await client.get("/app/", headers=headers)).text()
+        assert 'class="panel lease-expiry"' in body and "Договор №Выезд" not in body
+        body = await (await client.get("/app/tasks/inbox", headers=headers)).text()
+        assert "Окончание договора №Выезд" not in body
+
         for path in (card, f"/app/directory/tenants/{tenant_id}"):
             rejected = await post(path, delete_form)
             assert rejected.status == 422
-            assert "Укажите срок договора, чтобы сохранить историю начислений и оплат" in await rejected.text()
+            assert "Договор с начислениями или оплатами" in await rejected.text()
         rejected = await post(f"/app/directory/premises/{premises_id}", delete_form)
         assert rejected.status == 422
         assert "пока с ним связаны договоры" in await rejected.text()
@@ -514,7 +542,7 @@ async def test_move_out_preserves_partial_payment_and_blocks_deletion(web_sessio
 
         empty_id = (await create_contract("Ошибочная запись")).id
         empty_card = f"/app/directory/leases/{empty_id}"
-        deleted = await post(empty_card, delete_form)
+        deleted = await post(empty_card, {"action": "delete"})
         assert deleted.status == 303
         assert (await client.get(empty_card, headers=headers)).status == 404
 
@@ -528,7 +556,7 @@ async def test_move_out_preserves_partial_payment_and_blocks_deletion(web_sessio
         assert paid.status == 303
         rejected = await post(f"/app/directory/leases/{payment_only_id}", delete_form)
         assert rejected.status == 422
-        assert "Укажите срок договора" in await rejected.text()
+        assert "Договор с начислениями или оплатами" in await rejected.text()
         assert await db.scalar(select(Charge.id).where(Charge.lease_id == payment_only_id)) is None
         assert await db.scalar(select(Payment.amount).where(Payment.lease_id == payment_only_id)) == Decimal("50")
 
