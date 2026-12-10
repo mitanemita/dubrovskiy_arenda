@@ -8,6 +8,7 @@ from __future__ import annotations
 from calendar import monthrange
 from datetime import date
 from decimal import Decimal
+import re
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -94,6 +95,63 @@ def normalize_litera(value: str | None, *, required: bool = False) -> str | None
 def premises_title(premises: Premises) -> str:
     """Подпись помещения для списков и карточек: «лит. К1 · Склад» или просто название."""
     return f"лит. {premises.litera} · {premises.label}" if premises.litera else premises.label
+
+
+def litera_key(value: str | None) -> str:
+    key = "".join((value or "").split()).upper().translate(str.maketrans("ABCEHKMOPTXY", "АВСЕНКМОРТХУ"))
+    return "Г3" if key == "ГЗ" else key
+
+
+def lease_literas(premises: list[Premises]) -> dict[str, list[Premises]]:
+    parents = {room.id: room for room in premises if room.site_id is None}
+    linked_sites: dict[int, set[int]] = {}
+    for room in premises:
+        parent = parents.get(room.lease_scope_id)
+        if parent and room.site_id is not None and litera_key(parent.litera) == litera_key(room.litera):
+            linked_sites.setdefault(parent.id, set()).add(room.site_id)
+    groups: dict[str, list[Premises]] = {}
+    for room in premises:
+        if key := litera_key(room.litera):
+            inferred = linked_sites.get(room.id, set())
+            site_id = room.site_id or (next(iter(inferred)) if len(inferred) == 1 else 0)
+            groups.setdefault(f"litera:{site_id}:{key}", []).append(room)
+    return groups
+
+
+def whole_litera_record(room: Premises) -> bool:
+    if room.map_contour_id or room.lease_scope_id:
+        return False
+    label = re.sub(r"^краснодар(?:\s*[,.:–—-]\s*|\s+)", "", room.label.strip(), count=1, flags=re.I)
+    label = re.sub(r"^литера\s+", "", label, flags=re.I)
+    return bool(room.litera and litera_key(label) == litera_key(room.litera))
+
+
+async def resolve_lease_litera(session: AsyncSession, landlord_id: int, choice: str) -> Premises:
+    """Use the whole-litera record as the contract's single accounting target."""
+    await session.scalar(select(Landlord.id).where(Landlord.id == landlord_id).with_for_update())
+    rooms = lease_literas(await list_premises(session, landlord_id)).get(choice)
+    if not rooms:
+        raise ValueError("Выберите литеру из списка.")
+    parents = [room for room in rooms if whole_litera_record(room)]
+    if len(parents) > 1:
+        linked = {room.lease_scope_id for room in rooms if room.lease_scope_id}
+        parents = [room for room in parents if room.id in linked]
+        if len(parents) != 1:
+            raise ValueError("Для этой литеры есть несколько общих записей. Проверьте справочник помещений.")
+    if len(rooms) == 1:
+        return rooms[0]
+    if parents:
+        parent = parents[0]
+    else:
+        sample = rooms[0]
+        parent = Premises(landlord_id=landlord_id, site_id=sample.site_id,
+                          litera=sample.litera, label=sample.litera)
+        session.add(parent)
+        await session.flush()
+    for room in rooms:
+        if room.id != parent.id and not whole_litera_record(room):
+            room.lease_scope_id = parent.id
+    return parent
 
 
 async def create_premises(

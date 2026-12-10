@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.enums import LeaseStatus
 from app.db.models import Landlord, Lease, MapLitera, MapSpace, Premises, PropertySite, Tenant
 from app.karta import karta
-from app.services.directory_service import normalize_litera
+from app.services.directory_service import litera_key as _key, normalize_litera
 from app.services.settings_service import get_setting
 
 TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "karta" / "Karta-krasnodar.html"
@@ -34,14 +34,6 @@ KRASNODAR_PREFIX = re.compile(r"^краснодар(?:\s*[,.:–—-]\s*|\s+)", 
 def _template() -> tuple[str, list[dict]]:
     html = TEMPLATE_PATH.read_text(encoding="utf-8")
     return html, karta.load(html)
-
-
-def _key(litera: str | None) -> str:
-    """Сравнение литер без учёта регистра и пробелов; латиница-двойник -> кириллица."""
-    s = "".join((litera or "").split()).upper()
-    s = s.translate(str.maketrans("ABCEHKMOPTXY", "АВСЕНКМОРТХУ"))
-    # Исторически на плане Г3 была ошибочно записана двумя буквами «ГЗ».
-    return "Г3" if s == "ГЗ" else s
 
 
 async def _krasnodar_premises(session: AsyncSession, landlord_id: int, *, include_unassigned: bool = False):

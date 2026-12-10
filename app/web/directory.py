@@ -1,4 +1,5 @@
 """Карточки справочников и формы, работающие с текущими записями."""
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 import re
@@ -91,6 +92,31 @@ def lease_actions(lease, path, day):
 <button name="action" value="delete">Подтвердить удаление</button></form></details></section>'''
 
 
+async def lease_litera_field(db, landlord_id, premises, lease):
+    groups = service.lease_literas(premises)
+    duplicates = Counter(choice.split(":", 2)[2] for choice in groups)
+    sites = dict((await db.execute(select(PropertySite.id, PropertySite.name).where(
+        PropertySite.landlord_id == landlord_id,
+    ))).all())
+    choices = {"": "Выберите литеру"}
+    selected = lease.premises_id if lease else ""
+    for choice, rooms in groups.items():
+        _, site, key = choice.split(":", 2)
+        parents = [room for room in rooms if service.whole_litera_record(room)]
+        preferred = parents[0] if len(parents) == 1 else rooms[0]
+        label = f"Литера {preferred.litera}"
+        if duplicates[key] > 1:
+            label += f" · {sites.get(int(site), 'без площадки')}"
+        choices[choice] = label
+        if any(room.id == selected for room in rooms):
+            if len(rooms) == 1 or (len(parents) == 1 and preferred.id == selected):
+                selected = choice
+            else:
+                choices[selected] = f"{label} · текущая привязка"
+    choices.update({room.id: f"Без литеры · {room.label}" for room in premises if not service.litera_key(room.litera)})
+    return select_field("premises_id", "Литера", choices, selected)
+
+
 async def owned(request, kind, key, *, lock=False):
     model = MODELS[kind]
     query = select(model).where(model.id == key)
@@ -143,12 +169,8 @@ async def edit(request):
                 fields_html += select_field("type", "Организационная форма", ORG)
     else:
         premises = await service.list_premises(db, landlord)
-        choices = {"": "Выберите помещение", **{p.id: service.premises_title(p) for p in premises}}
-        if kind == "meters" and obj:
-            fields_html = f'<p>Помещение: {e(choices.get(obj.premises_id))}</p><input type="hidden" name="premises_id" value="{obj.premises_id}">'
-        else:
-            fields_html = select_field("premises_id", "Помещение", choices, obj.premises_id if obj else "")
         if kind == "leases":
+            fields_html = await lease_litera_field(db, landlord, premises, obj)
             fields_html += text_fields({"rent_amount": "Аренда, ₽/мес", "payment_day": "День оплаты"},
                                        {"rent_amount": obj.rent_amount if obj else "", "payment_day": obj.payment_day if obj else 5})
             if obj is None:
@@ -160,6 +182,12 @@ async def edit(request):
                 fields_html += f'<p><a href="/app/finance/contracts/{obj.id}">Начисления и оплаты по договору</a></p>'
             fields_html += lease_term_field(obj)
         else:
+            choices = {"": "Выберите помещение", **{p.id: service.premises_title(p) for p in premises}}
+            if obj:
+                fields_html = (f'<p>Помещение: {e(choices.get(obj.premises_id))}</p>'
+                               f'<input type="hidden" name="premises_id" value="{obj.premises_id}">')
+            else:
+                fields_html = select_field("premises_id", "Помещение", choices)
             fields_html += text_fields({"serial_no": "Серийный номер", "label": "Название (необязательно)", "coefficient": "Коэффициент"},
                                        {key: getattr(obj, key, "") for key in ("serial_no", "label", "coefficient")}, required=())
     action = f"/app/directory/{kind}/{record_id or 'new'}"
@@ -247,8 +275,10 @@ async def save(request):
                 if raw != (getattr(current, field) or ""):
                     await service.update_landlord_field(db, landlord, field, raw)
         else:
-            premises = await owned(request, "premises", object_id(data, "premises_id"))
             if kind == "leases":
+                choice = value(data, "premises_id")
+                premises = (await service.resolve_lease_litera(db, landlord, choice) if choice.startswith("litera:")
+                            else await owned(request, "premises", object_id(data, "premises_id")))
                 current_day = today()
                 day = object_id(data, "payment_day")
                 rent = amount(value(data, "rent_amount"))
@@ -270,6 +300,7 @@ async def save(request):
                                                      contract_no=value(data, "contract_no"), end_date=end_date)
                 await service.end_expired_leases(db, [obj], current_day)
             else:
+                premises = await owned(request, "premises", object_id(data, "premises_id"))
                 raw = value(data, "coefficient").replace(",", ".")
                 if raw and not re.fullmatch(r"[0-9]{1,2}(?:\.[0-9]{1,4})?", raw):
                     raise ValueError("Укажите коэффициент с точностью до четырёх знаков.")
