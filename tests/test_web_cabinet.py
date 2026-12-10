@@ -317,6 +317,7 @@ async def test_lease_term_and_dashboard_warning(web_session, monkeypatch):
         db, tenant_id=other_tenant.id, premises_id=other_room.id, contract_no="Чужой договор",
         contract_date=date(2025, 4, 30), end_date=date(2026, 3, 31), rent_amount=Decimal(1000),
     )
+    owner_id = owner.id
     await db.commit()
 
     @asynccontextmanager
@@ -327,7 +328,7 @@ async def test_lease_term_and_dashboard_warning(web_session, monkeypatch):
         return True
 
     async def landlord_id(_, __):
-        return owner.id
+        return owner_id
 
     async def operator_id(_, __):
         return None
