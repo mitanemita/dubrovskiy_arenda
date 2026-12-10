@@ -56,7 +56,7 @@ docker compose up -d db migrate bot
 docker compose ps
 ```
 
-В Telegram напишите тестовому боту `/menu`.
+В Telegram получите ключ командой `/webkey` и войдите в кабинет по настроенному адресу.
 
 ---
 
@@ -108,11 +108,6 @@ Docker должен быть запущен (раздел 2). Одна кома�
 ./deploy.sh db migrate bot
 ```
 В конце должно быть `✅ Запущена актуальная версия: … main@<коммит> …`.
-
-Проверить версию в Telegram — команда боту:
-```text
-/version
-```
 
 Проверить версию из Терминала:
 ```bash
@@ -227,7 +222,7 @@ docker compose up -d db migrate bot
 | Статус | `docker compose ps` |
 | Логи бота | `docker compose logs -f --tail 100 bot` |
 | Обновить до актуальной | `./deploy.sh db migrate bot` |
-| Какая версия запущена | `/version` в боте |
+| Какая версия запущена | [Проверка версии в контейнере](#4-обновление-до-новой-версии) |
 | Перезапустить бота | `docker compose restart bot` |
 | Остановить бота | `docker compose down` |
 | Закрыть Docker | `osascript -e 'quit app "Docker"'` |

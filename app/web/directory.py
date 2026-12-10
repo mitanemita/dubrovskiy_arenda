@@ -51,6 +51,33 @@ def text_fields(fields, current, *, required=("name", "inn", "contract_no", "lab
     )
 
 
+def lease_term_field(lease):
+    start = (lease.start_date or lease.contract_date) if lease else None
+    end = lease.end_date if lease else None
+    months = "" if lease else DEFAULT_LEASE_MONTHS
+    if end:
+        saved_months = (end.year - start.year) * 12 + end.month - start.month
+        if 1 <= saved_months <= MAX_LEASE_MONTHS and service.shift_months(start, saved_months) == end:
+            months = saved_months
+    displayed_end = f"{end:%d.%m.%Y}" if end else "Не указана" if lease else "Рассчитается по дате договора"
+    return f'''<fieldset class="lease-term" data-lease-term data-start-date="{e(start)}"><legend>Срок договора, мес.</legend>
+<div class="lease-term-stepper">
+<button type="button" class="secondary" data-lease-step="-1" aria-label="Убавить месяц" hidden>−</button>
+<input type="number" inputmode="numeric" name="lease_months" aria-label="Срок договора в месяцах"
+       min="1" max="{MAX_LEASE_MONTHS}" value="{months}" {"required" if lease is None else ""}>
+<button type="button" class="secondary" data-lease-step="1" aria-label="Прибавить месяц" hidden>+</button>
+</div><p class="metadata">Дата окончания: <output aria-live="polite">{displayed_end}</output></p></fieldset>'''
+
+
+def lease_end_from_term(start, months):
+    if not re.fullmatch(r"[0-9]{1,3}", months) or not 1 <= int(months) <= MAX_LEASE_MONTHS:
+        raise ValueError(f"Укажите срок от 1 до {MAX_LEASE_MONTHS} месяцев.")
+    try:
+        return service.shift_months(start, int(months))
+    except ValueError as exc:
+        raise ValueError("Укажите допустимый срок договора.") from exc
+
+
 async def owned(request, kind, key, *, lock=False):
     model = MODELS[kind]
     query = select(model).where(model.id == key)
@@ -115,18 +142,10 @@ async def edit(request):
                 tenants = await service.list_tenants(db, landlord)
                 fields_html += select_field("tenant_id", "Арендатор", {"": "Выберите арендатора", **{t.id: t.name for t in tenants}})
                 fields_html += text_fields({"contract_no": "Номер договора"}, {})
-                fields_html += f'''<label>Дата договора<input type="date" name="contract_date" max="9999-12-31" required></label>
-<fieldset class="lease-term"><legend>Срок договора, мес.</legend><div class="lease-term-stepper">
-<button type="button" class="secondary" data-lease-step="-1" aria-label="Убавить месяц" hidden>−</button>
-<input type="number" inputmode="numeric" name="lease_months" aria-label="Срок договора в месяцах"
-       min="1" max="{MAX_LEASE_MONTHS}" value="{DEFAULT_LEASE_MONTHS}" required>
-<button type="button" class="secondary" data-lease-step="1" aria-label="Прибавить месяц" hidden>+</button>
-</div></fieldset>'''
+                fields_html += '<label>Дата договора<input type="date" name="contract_date" max="9999-12-31" required></label>'
             else:
                 fields_html += f'<p><a href="/app/finance/contracts/{obj.id}">Начисления и оплаты по договору</a></p>'
-            start_date = (obj.start_date or obj.contract_date) if obj else None
-            fields_html += (f'<label>Дата окончания договора<input type="date" name="end_date" '
-                            f'value="{e(obj.end_date if obj else "")}" min="{e(start_date)}" max="9999-12-31"></label>')
+            fields_html += lease_term_field(obj)
         else:
             fields_html += text_fields({"serial_no": "Серийный номер", "label": "Название (необязательно)", "coefficient": "Коэффициент"},
                                        {key: getattr(obj, key, "") for key in ("serial_no", "label", "coefficient")}, required=())
@@ -138,10 +157,9 @@ async def edit(request):
 <form method="post" action="{action}" data-inline><label>Введите УДАЛИТЬ<input name="confirmation" required autocomplete="off"></label>
 <button name="action" value="delete">Подтвердить удаление</button></form></details></section>"""
     title = TITLES[kind]
-    lease_term = " data-lease-term" if kind == "leases" and obj is None else ""
     return page(title, f"""<div class="section-head"><h1>{title}</h1><a href="/app/directory">Справочники</a></div>
 <div class="stack" data-directory-content><section class="panel">
-<form method="post" action="{action}" data-inline{lease_term}><div class="grid">{fields_html}</div>
+<form method="post" action="{action}" data-inline><div class="grid">{fields_html}</div>
 <button>Сохранить</button></form></section>{delete}</div>""", signed_in=True)
 
 
@@ -213,14 +231,10 @@ async def save(request):
             if kind == "leases":
                 day = object_id(data, "payment_day")
                 rent = amount(value(data, "rent_amount"))
-                raw_end_date = value(data, "end_date")
-                try:
-                    end_date = date.fromisoformat(raw_end_date) if raw_end_date else None
-                except ValueError as exc:
-                    raise ValueError("Укажите правильную дату окончания договора.") from exc
+                months = value(data, "lease_months")
                 if obj:
-                    if "end_date" in data:
-                        await service.set_lease_end(db, obj, end_date)
+                    if months:
+                        await service.set_lease_end(db, obj, lease_end_from_term(obj.start_date or obj.contract_date, months))
                     await service.update_lease(db, obj.id, rent_amount=rent, payment_day=day, premises_id=premises.id)
                 else:
                     tenant = await owned(request, "tenants", object_id(data, "tenant_id"))
@@ -228,14 +242,7 @@ async def save(request):
                         contract_date = date.fromisoformat(value(data, "contract_date"))
                     except ValueError as exc:
                         raise ValueError("Укажите дату договора.") from exc
-                    if end_date is None:
-                        months = value(data, "lease_months") or str(DEFAULT_LEASE_MONTHS)
-                        if not re.fullmatch(r"[0-9]{1,3}", months) or not 1 <= int(months) <= MAX_LEASE_MONTHS:
-                            raise ValueError(f"Укажите срок от 1 до {MAX_LEASE_MONTHS} месяцев.")
-                        try:
-                            end_date = service.shift_months(contract_date, int(months))
-                        except ValueError as exc:
-                            raise ValueError("Укажите допустимую дату окончания договора.") from exc
+                    end_date = lease_end_from_term(contract_date, months if "lease_months" in data else str(DEFAULT_LEASE_MONTHS))
                     obj = await service.create_lease(db, tenant_id=tenant.id, premises_id=premises.id,
                                                      rent_amount=rent, payment_day=day, contract_date=contract_date,
                                                      contract_no=value(data, "contract_no"), end_date=end_date)

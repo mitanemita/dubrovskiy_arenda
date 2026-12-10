@@ -329,7 +329,7 @@ async def _require_no_lease_finances(session: AsyncSession, lease_ids: list[int]
     charges = select(Charge.id).where(Charge.lease_id.in_(lease_ids)).exists()
     payments = select(Payment.id).where(Payment.lease_id.in_(lease_ids)).exists()
     if await session.scalar(select(or_(charges, payments))):
-        raise ValueError("Укажите дату окончания договора, чтобы сохранить историю начислений и оплат")
+        raise ValueError("Укажите срок договора, чтобы сохранить историю начислений и оплат")
 
 
 async def delete_lease(session: AsyncSession, lease_id: int) -> bool:

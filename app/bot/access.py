@@ -1,13 +1,8 @@
-"""Контроль доступа: бот отвечает только операторам.
-
-Проверка стоит перед ВСЕМИ хендлерами (сообщения и нажатия кнопок), поэтому
-посторонний не увидит данные ни через /start, ни через /menu, ни через кнопку
-в пересланном сообщении.
-"""
+"""Допуск операторов к боту входа и веб-кабинету."""
 from __future__ import annotations
 
 from aiogram import BaseMiddleware
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import Message
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -43,14 +38,12 @@ async def is_admin(session, tg_id: int) -> bool:
 
 
 class AccessMiddleware(BaseMiddleware):
-    """Не пропускает к хендлерам сообщения и нажатия от посторонних."""
+    """Не пропускает к командам бота сообщения от посторонних."""
 
     async def __call__(self, handler, event, data):
         user = getattr(event, "from_user", None)
         if user is not None and await is_allowed(user.id):
             return await handler(event, data)
-        if isinstance(event, CallbackQuery):
-            await event.answer("Доступ запрещён", show_alert=True)
-        elif isinstance(event, Message):
+        if isinstance(event, Message):
             await event.answer(DENIED_TEXT)
         return None

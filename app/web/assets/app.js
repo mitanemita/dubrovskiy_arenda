@@ -82,42 +82,42 @@ document.addEventListener('change', event => {
 });
 document.querySelectorAll('[data-inline-region]').forEach(refreshSelection);
 
-function setupLeaseTerm(form) {
+function setupLeaseTerm(field) {
+    const form = field.closest('form');
     const start = form.elements.contract_date;
-    const end = form.elements.end_date;
     const months = form.elements.lease_months;
-    const buttons = form.querySelectorAll('[data-lease-step]');
-    let manualEnd = Boolean(end.value);
+    const end = field.querySelector('output');
+    const savedEnd = end.textContent;
+    const buttons = field.querySelectorAll('[data-lease-step]');
 
     function updateEnd() {
-        end.min = start.value;
         for (const button of buttons) {
             const limit = Number(button.dataset.leaseStep) < 0 ? months.min : months.max;
             button.disabled = months.value === limit;
         }
-        if (manualEnd) return;
-        end.value = '';
-        if (!start.value || !months.value || !months.validity.valid) return;
+        const startDate = start?.value || field.dataset.startDate;
+        if (!startDate || !months.value || !months.validity.valid) {
+            end.textContent = savedEnd;
+            return;
+        }
 
-        const target = new Date(`${start.value}T00:00:00Z`);
+        const target = new Date(`${startDate}T00:00:00Z`);
         const day = target.getUTCDate();
         target.setUTCDate(1);
         target.setUTCMonth(target.getUTCMonth() + months.valueAsNumber + 1, 0);
         target.setUTCDate(Math.min(day, target.getUTCDate()));
-        if (target.getUTCFullYear() <= 9999) end.value = target.toISOString().slice(0, 10);
+        end.textContent = target.getUTCFullYear() <= 9999
+            ? target.toISOString().slice(0, 10).split('-').reverse().join('.')
+            : 'Укажите допустимый срок';
     }
 
-    start.addEventListener('input', updateEnd);
-    end.addEventListener('input', () => { manualEnd = Boolean(end.value); });
-    months.addEventListener('input', () => {
-        manualEnd = false;
-        updateEnd();
-    });
+    start?.addEventListener('input', updateEnd);
+    months.addEventListener('input', updateEnd);
     for (const button of buttons) {
         button.hidden = false;
         button.addEventListener('click', () => {
             months.stepUp(Number(button.dataset.leaseStep));
-            months.dispatchEvent(new Event('input', {bubbles: true}));
+            updateEnd();
         });
     }
     updateEnd();
