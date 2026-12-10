@@ -908,8 +908,9 @@ async def test_change_contract_target_by_whole_litera(operator_cabinet):
     target = [Premises(landlord_id=owner_id, site_id=site.id, litera="К5", label=f"Новый склад №{number}")
               for number in (1, 2)]
     elsewhere = Premises(landlord_id=owner_id, site_id=second.id, litera="К5", label="Другой склад")
+    unassigned = Premises(landlord_id=owner_id, label="Склад без литеры")
     foreign = Premises(landlord_id=other_id, litera="У9", label="Чужой склад")
-    db.add_all([*source, *target, elsewhere, foreign])
+    db.add_all([*source, *target, elsewhere, unassigned, foreign])
     await db.flush()
     lease = await directory_service.create_lease(
         db, tenant_id=tenant.id, premises_id=group.id, contract_no="Переезд между литерами",
@@ -926,7 +927,7 @@ async def test_change_contract_target_by_whole_litera(operator_cabinet):
     assert f'<option value="{old_choice}" selected>Литера О2</option>' in page
     assert f'<option value="{new_choice}" >Литера К5 · Краснодар</option>' in page
     assert "Литера К5 · Северная база" in page
-    assert all(room.label not in page for room in [*source, *target, elsewhere, foreign])
+    assert all(room.label not in page for room in [*source, *target, elsewhere, unassigned, foreign])
 
     fields = {"premises_id": new_choice, "rent_amount": "9000", "payment_day": "5"}
     result = await client.post(lease_url, data=fields, allow_redirects=False)

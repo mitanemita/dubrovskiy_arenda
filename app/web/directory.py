@@ -113,7 +113,8 @@ async def lease_litera_field(db, landlord_id, premises, lease):
                 selected = choice
             else:
                 choices[selected] = f"{label} · текущая привязка"
-    choices.update({room.id: f"Без литеры · {room.label}" for room in premises if not service.litera_key(room.litera)})
+    choices.update({room.id: f"Без литеры · {room.label}" for room in premises
+                    if (not groups or room.id == selected) and not service.litera_key(room.litera)})
     return select_field("premises_id", "Литера", choices, selected)
 
 
