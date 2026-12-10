@@ -132,10 +132,10 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Тесты (без БД и внешних сервисов — SQLite в памяти)
-```bash
-pytest -q
-```
+### Тесты на PostgreSQL
+
+Запустите [временную базу для тестов](../README.md#разработка-и-тесты) и укажите её
+адрес в `TEST_DATABASE_URL`. Тесты создают отдельные схемы и удаляют их после прогона.
 
 ### Бот на локальной машине (по желанию)
 Нужен PostgreSQL, доступный на `localhost:5432` (сервис `db` из `docker-compose.yml` порт

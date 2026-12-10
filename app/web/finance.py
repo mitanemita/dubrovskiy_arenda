@@ -6,8 +6,7 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import web
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.dialects.postgresql import insert
 
 from app.config import get_settings
 from app.db.enums import ExpenseCategory
@@ -74,7 +73,6 @@ async def claim_submission(request, data):
     if not request["valid_submission"](token):
         raise ValueError("Форма устарела. Откройте её заново.")
     db = request["db"]
-    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
     statement = insert(FinanceSubmission).values(token=token, landlord_id=request["landlord"])
     claimed = await db.scalar(statement.on_conflict_do_nothing(
         index_elements=[FinanceSubmission.token],

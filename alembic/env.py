@@ -14,7 +14,9 @@ from app.db import models  # noqa: F401  (регистрирует модели 
 
 config = context.config
 
-if config.config_file_name is not None:
+connection = config.attributes.get("connection")
+
+if config.config_file_name is not None and connection is None:
     fileConfig(config.config_file_name)
 
 # URL подставляется из настроек приложения (.env), не из alembic.ini.
@@ -56,5 +58,7 @@ async def run_migrations_online() -> None:
 
 if context.is_offline_mode():
     run_migrations_offline()
+elif connection is not None:
+    _do_run_migrations(connection)
 else:
     asyncio.run(run_migrations_online())

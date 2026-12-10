@@ -12,13 +12,13 @@
 
 ## Стек и запуск
 - Python 3.11, aiogram 3.34, SQLAlchemy 2 (async, asyncpg), Alembic, APScheduler,
-  PostgreSQL 16. Тесты: pytest + SQLite (in-memory).
+  PostgreSQL 16 во всех средах. Тесты изолируют данные в отдельных схемах.
 - Docker Compose сервисы: `db`, `migrate` (alembic upgrade head), `bot`
   (Telegram, HTTP-сервер и планировщик — один процесс).
 - Запуск: `docker compose up -d --build`. Миграции применяются сервисом migrate.
 - Первичная инициализация арендодателя/настроек — идемпотентно при старте бота
   (`app/scripts/bootstrap.py`).
-- Тесты: `pip install -r requirements.txt`, затем `python -m pytest -q`.
+- Тесты: [запуск с временной базой PostgreSQL](README.md#разработка-и-тесты).
 
 ## Ветка и деплой
 - До работы с проектом прочитайте `AGENTS.md`: проверьте ветки и версию работающего контейнера. `main` и этот файл могут отставать от версии на сервере.

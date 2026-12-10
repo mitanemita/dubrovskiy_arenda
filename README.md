@@ -26,7 +26,7 @@ app/
   karta/              карта базы: HTML-шаблон и скрипт данных литер
   scripts/bootstrap.py  первичная инициализация
 alembic/              миграции БД
-tests/                тесты (SQLite in-memory)
+tests/                тесты на PostgreSQL
 ```
 
 ## Развёртывание на Ubuntu (Docker)
@@ -147,10 +147,18 @@ echo "Резервная копия: $backup_file"
 
 ## Разработка и тесты
 
+Для тестов запустите временный PostgreSQL 16 и укажите его адрес в `TEST_DATABASE_URL`.
+Каждый тест с БД работает в своей схеме.
+
 ```bash
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-pytest -q          # SQLite in-memory, без внешних сервисов
+docker run -d --rm --name arenda-tests -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_USER=arenda_test -e POSTGRES_PASSWORD=arenda_test \
+  -e POSTGRES_DB=arenda_test postgres:16-alpine
+docker exec arenda-tests pg_isready -U arenda_test -d arenda_test
+TEST_DATABASE_URL=postgresql+asyncpg://arenda_test:arenda_test@127.0.0.1:55432/arenda_test python -m pytest -q
+docker stop arenda-tests
 ```
 
 ## Безопасность
