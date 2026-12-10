@@ -52,10 +52,3 @@ def verify_token(token: str, *, now: float | None = None) -> int | None:
     if int(parts[1]) < (now if now is not None else time.time()):
         return None
     return int(parts[0])
-
-
-def map_url(landlord_id: int) -> str | None:
-    """Полная ссылка на карту или None (PUBLIC_BASE_URL не задан / нет токена бота)."""
-    base = base_url()
-    token = make_token(landlord_id) if base else None
-    return f"{base}/karta/{token}" if token else None

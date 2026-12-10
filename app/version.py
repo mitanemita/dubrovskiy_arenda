@@ -1,14 +1,14 @@
 """Версия запущенной сборки: метка UI + git-коммит, ветка и время сборки образа.
 
 GIT_COMMIT / GIT_BRANCH / BUILD_DATE передаёт `deploy.sh` при сборке Docker-образа
-(build args -> ENV). По ним в /version и в логе сразу видно, какой коммит запущен.
+(build args -> ENV). По ним в журнале запуска видно, какой коммит запущен.
 """
 from __future__ import annotations
 
 import os
 
 # Метка версии интерфейса бота — поднимай при каждом изменении бота.
-BOT_UI_VERSION = "inline-menu-2026.12.09.2"
+BOT_UI_VERSION = "inline-menu-2026.12.10.1"
 
 
 def build_info() -> dict[str, str]:

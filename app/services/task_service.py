@@ -277,10 +277,6 @@ async def list_task_notifications(session: AsyncSession, landlord_id: int) -> li
     return list(result.scalars().all())
 
 
-async def get_notification(session: AsyncSession, notif_id: int) -> Notification | None:
-    return await session.get(Notification, notif_id)
-
-
 async def mark_notification_read(session: AsyncSession, notif_id: int) -> Notification | None:
     """Помечает одно уведомление прочитанным (status=sent)."""
     notif = await session.get(Notification, notif_id)

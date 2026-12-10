@@ -303,3 +303,25 @@ async def test_list_done_tasks(session, landlord):
     # открытые не попадают в выполненные
     open_tasks = await task_service.list_tasks(session, landlord.id)
     assert {t.title for t in open_tasks} == {"B"}
+
+
+async def test_completion_time_is_saved_and_not_reset(session):
+    from datetime import datetime, timezone
+
+    landlord = Landlord(name="Первый", type=OrgType.ooo, inn="1234567890")
+    session.add(landlord)
+    await session.flush()
+    task = await task_service.create_task(session, landlord_id=landlord.id, title="Задача")
+    await session.flush()
+    before = datetime.now(timezone.utc)
+    await task_service.mark_done(session, task.id)
+    await session.flush()
+    completed_at = task.completed_at
+    assert before <= completed_at <= datetime.now(timezone.utc)
+    await task_service.mark_done(session, task.id)
+    await session.commit()
+    assert task.completed_at == completed_at
+    task_id = task.id
+    session.expire_all()
+    saved = await task_service.get_task(session, task_id)
+    assert saved.completed_at.replace(tzinfo=timezone.utc) == completed_at

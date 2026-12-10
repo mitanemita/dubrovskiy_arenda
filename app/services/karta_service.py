@@ -11,7 +11,6 @@ import re
 from collections import defaultdict
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
-from html import escape
 from functools import lru_cache
 from pathlib import Path
 
@@ -561,7 +560,7 @@ def summarize(data: list[dict], not_on_plan: list[str], *, now: datetime) -> dic
 
 
 async def render_html(session: AsyncSession, landlord_id: int, *, now: datetime | None = None) -> tuple[bytes, dict]:
-    """Готовый HTML (bytes) и сводка для подписи к файлу."""
+    """Готовый HTML (bytes) и сводка по помещениям."""
     html, _ = _template()
     data, not_on_plan = await build_data(session, landlord_id)
     summary = summarize(data, not_on_plan, now=now or datetime.now())
@@ -572,36 +571,3 @@ async def render_html(session: AsyncSession, landlord_id: int, *, now: datetime 
                       '<span><i style="background:#d14b4b"></i>Стройка</span>'
                       '<span><i style="background:#e2e8f0;border:1px dashed #64748b"></i>Нет данных</span>', 1)
     return out.encode("utf-8"), summary
-
-
-def caption(summary: dict, *, link: bool = False) -> str:
-    """Подпись к файлу карты (HTML-разметка Telegram, < 1024 символов)."""
-    c = summary["counts"]
-    total = summary["rent_total"].quantize(Decimal("0.01"))
-    rent = (f"{total:,.2f}" if total % 1 else f"{total:,.0f}").replace(",", " ").replace(".", ",")
-    lines = [
-        f"<b>🗺 Краснодар на {summary['now']:%d.%m.%Y %H:%M}</b>",
-        f"🔵 Арендовано {c['busy']} · 🟢 свободно {c['free']} · 🟠 не готово {c['notready']}",
-        f"⚫ Не сдаётся {c.get('closed', 0)} · ⚙️ техническое {c.get('tech', 0)} · 🔴 стройка {c.get('build', 0)}",
-        f"Нет подтверждённых данных: {c.get('unknown', 0)}",
-        f"💰 Фактическая рента: {rent} ₽" + (f" (нет суммы у {summary['no_rent']})" if summary["no_rent"] else ""),
-    ]
-    if summary["not_on_plan"]:
-        raw_names = ", ".join(summary["not_on_plan"][:15])
-        parts, size = [], 0
-        for char in raw_names:
-            part = escape(char)
-            if size + len(part) > 250:
-                parts.append("…")
-                break
-            parts.append(part)
-            size += len(part)
-        lines.append(f"⚠️ Нет на этом плане: {''.join(parts)}")
-    if summary["issues"]:
-        lines.append("⚠️ Есть расхождения статусов — см. лог")
-    lines.append("На карте только помещения с площадкой «Краснодар».")
-    if summary.get("unassigned"):
-        lines.append(f"⚠️ Без площадки: {summary['unassigned']} помещений.")
-    lines.append("Нажмите «🗺 Открыть карту» — карта всегда по актуальным данным."
-                 if link else "Откройте файл в браузере.")
-    return "\n".join(lines)

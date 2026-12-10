@@ -1,22 +1,13 @@
-"""Отчёт «🗺 Карта базы»: данные из БД по литере, одно сообщение в чате."""
+"""Карта базы и данные из БД по литерам."""
 from __future__ import annotations
 
 import re
 from datetime import date, datetime
 from decimal import Decimal
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.storage.base import StorageKey
-from aiogram.fsm.storage.memory import MemoryStorage
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
 
-from app.bot import handlers_admin as ha
-from app.db.base import Base
 from app.db.enums import OrgType, TaxMode
 from app.db.models import Landlord
 from app.services import directory_service, karta_service
@@ -85,8 +76,6 @@ async def test_lease_by_litera_colors_map(session, landlord):
     assert "ООО Ромашка" in html and "100000 ₽" in html
     assert "498,3 ₽/м²" not in html
     assert summary["not_on_plan"] == ["Б-17"]
-    cap = karta_service.caption(summary)
-    assert "13.11.2026" in cap and "Б-17" in cap and len(cap) < 1024
 
 
 async def test_latin_lookalike_litera_matches(session, landlord):
@@ -119,62 +108,6 @@ def test_map_litera_identifiers_use_cyrillic_letter_and_optional_number():
         assert re.fullmatch(r"[А-ЯЁ]\d*", identifier), identifier
     assert karta_service._key("З") == "З"
     assert karta_service._key("ГЗ") == karta_service._key("Г3")
-
-
-# --- Хендлеры: одно сообщение-панель ----------------------------------------
-@pytest_asyncio.fixture
-async def bot_env(monkeypatch):
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool,
-                                 connect_args={"check_same_thread": False})
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    f = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    async with f() as s:
-        s.add(Landlord(name="ИП", type=OrgType.ip, inn="710000000000", tax_mode=TaxMode.ausn))
-        await s.commit()
-    monkeypatch.setattr(ha, "async_session_factory", f)
-    yield
-    await engine.dispose()
-
-
-def _panel_msg(mid: int):
-    chat = SimpleNamespace(id=1)
-    doc = SimpleNamespace(message_id=mid + 1, chat=chat)
-    return SimpleNamespace(
-        message_id=mid, chat=chat,
-        edit_text=AsyncMock(), delete=AsyncMock(), edit_media=AsyncMock(),
-        answer=AsyncMock(return_value=SimpleNamespace(message_id=mid + 2, chat=chat)),
-        answer_document=AsyncMock(return_value=doc),
-    )
-
-
-async def test_map_button_replaces_panel_with_document(bot_env):
-    state = FSMContext(storage=MemoryStorage(), key=StorageKey(bot_id=1, chat_id=1, user_id=1))
-    msg = _panel_msg(10)
-    cb = SimpleNamespace(data="menu:map", message=msg, from_user=SimpleNamespace(id=1), answer=AsyncMock())
-    await ha.base_map(cb, state)
-    msg.answer_document.assert_awaited_once()
-    file = msg.answer_document.await_args.args[0]
-    assert file.filename.startswith("Karta-") and file.filename.endswith(".html")
-    msg.delete.assert_awaited_once()            # прежняя панель удалена
-    assert ha._PANELS[1] == 11                  # панель — это документ
-
-    # «Обновить» — тот же документ, файл заменяется на месте
-    doc = _panel_msg(11)
-    cb2 = SimpleNamespace(data="map:refresh", message=doc, from_user=SimpleNamespace(id=1), answer=AsyncMock())
-    await ha.base_map_refresh(cb2, state)
-    doc.edit_media.assert_awaited_once()
-    doc.answer_document.assert_not_awaited()
-
-
-async def test_back_from_document_deletes_it(bot_env):
-    from aiogram.exceptions import TelegramBadRequest
-    doc = _panel_msg(20)
-    doc.edit_text.side_effect = TelegramBadRequest(method=None, message="there is no text in the message to edit")
-    await ha.edit_or_send(doc, "📊 Сводка")
-    doc.answer.assert_awaited_once()
-    doc.delete.assert_awaited_once()
-    assert ha._PANELS[1] == 22
 
 
 async def test_map_uses_only_explicit_krasnodar_bindings(session, landlord):
@@ -417,7 +350,6 @@ async def test_map_uses_database_area_rent_and_rate(session, landlord):
     assert re.search(r'data-f="fact_rate"><span>Фактическая ставка</span><span>300 ₽/м²</span>', text)
     assert "Не готово к сдаче" in text
     assert summary["rent_total"] == Decimal("60000.50")
-    assert "60 000,50 ₽" in karta_service.caption(summary)
 
 
 async def test_map_area_missing_does_not_show_old_plan_total(session, landlord):
