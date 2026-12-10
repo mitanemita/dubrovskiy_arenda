@@ -126,7 +126,7 @@ async def test_lease_end_reminder_and_history_boundary(session, env):
     before = await session.scalar(select(Notification).where(Notification.type == notification_service.LEASE_NOTIF_TYPE))
     assert before.related_lease_id == lease.id
 
-    await directory_service.set_lease_end(session, lease, date(2026, 5, 6))
+    await directory_service.set_lease_end(session, lease, date(2026, 5, 6), today=date(2026, 4, 1))
     await session.flush()
     assert (await jobs.process_lease_ends(session, date(2026, 4, 6)))["lease_reminders"] == 1
     await session.flush()

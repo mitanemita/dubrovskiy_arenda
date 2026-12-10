@@ -194,12 +194,31 @@ def validate_lease_end(end_date: date | None, start_date: date) -> None:
         raise ValueError("Дата окончания должна быть не раньше начала договора.")
 
 
-async def set_lease_end(session: AsyncSession, lease: Lease, end_date: date | None) -> None:
+async def _write_lease_end(session: AsyncSession, lease: Lease, end_date: date | None) -> None:
+    lease.end_date = end_date
+    lease.end_reminded_for = None
+    await close_lease_reminders(session, lease.id)
+
+
+async def set_lease_end(session: AsyncSession, lease: Lease, end_date: date | None, *, today: date) -> None:
     validate_lease_end(end_date, lease.start_date or lease.contract_date)
     if end_date != lease.end_date:
-        lease.end_date = end_date
-        lease.end_reminded_for = None
-        await close_lease_reminders(session, lease.id)
+        await _write_lease_end(session, lease, end_date)
+        if lease.status == LeaseStatus.ended and end_date is not None and end_date >= today:
+            lease.status = LeaseStatus.active
+            await session.flush()
+            await _sync_occupancy(session, lease.premises_id)
+
+
+async def end_lease_early(session: AsyncSession, lease: Lease, today: date) -> None:
+    if lease.status == LeaseStatus.ended:
+        return
+    end_date = min(today, lease.end_date or today)
+    validate_lease_end(end_date, lease.start_date or lease.contract_date)
+    await _write_lease_end(session, lease, end_date)
+    lease.status = LeaseStatus.ended
+    await session.flush()
+    await _sync_occupancy(session, lease.premises_id)
 
 
 async def end_expired_leases(session: AsyncSession, leases: list[Lease], today: date) -> int:
@@ -249,7 +268,8 @@ async def create_lease(
     )
     session.add(lease)
     # Привязка арендатора к помещению -> помещение занято.
-    premises = await session.get(Premises, premises_id)
+    await session.flush()
+    premises = await session.get(Premises, premises_id, with_for_update={"key_share": True})
     if premises is not None:
         premises.is_occupied = True
         if litera:
@@ -286,7 +306,7 @@ async def expiring_leases(session: AsyncSession, landlord_id: int, today: date):
 
 async def _sync_occupancy(session: AsyncSession, premises_id: int) -> None:
     """Пересчитывает занятость помещения по наличию активных договоров."""
-    premises = await session.get(Premises, premises_id)
+    premises = await session.get(Premises, premises_id, with_for_update={"key_share": True})
     if premises is None:
         return
     has_active = (await session.execute(
@@ -319,8 +339,8 @@ async def update_lease(
         old = lease.premises_id
         lease.premises_id = premises_id
         await session.flush()
-        await _sync_occupancy(session, old)
-        await _sync_occupancy(session, premises_id)
+        for affected_id in sorted((old, premises_id)):
+            await _sync_occupancy(session, affected_id)
     return lease
 
 
@@ -329,7 +349,7 @@ async def _require_no_lease_finances(session: AsyncSession, lease_ids: list[int]
     charges = select(Charge.id).where(Charge.lease_id.in_(lease_ids)).exists()
     payments = select(Payment.id).where(Payment.lease_id.in_(lease_ids)).exists()
     if await session.scalar(select(or_(charges, payments))):
-        raise ValueError("Укажите срок договора, чтобы сохранить историю начислений и оплат")
+        raise ValueError("Договор с начислениями или оплатами можно завершить, чтобы сохранить финансовую историю.")
 
 
 async def delete_lease(session: AsyncSession, lease_id: int) -> bool:
