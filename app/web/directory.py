@@ -12,7 +12,7 @@ from app.db.enums import LeaseStatus, OrgType
 from app.db.models import Landlord, Lease, Meter, Premises, PropertySite, Tenant
 from app.services import directory_service as service
 from app.services import karta_service, technical_seed
-from app.web import context as ctx
+from app.web import context as ctx, revisions
 from app.web.finance import form_error, today
 from app.web.pages import alphabetical, e, page
 from app.web.payments import amount
@@ -85,11 +85,11 @@ def lease_actions(lease, path, day):
     if lease.status == LeaseStatus.active and (lease.start_date or lease.contract_date) <= day:
         finish = f'''<details><summary class="button secondary">Завершить договор</summary>
 <p>Договор сразу перейдёт в историю. Начисления и оплаты останутся доступны.</p>
-<form method="post" action="{path}" data-inline>
+<form method="post" action="{path}" data-inline>{revisions.field(revisions.version(lease))}
 <button name="action" value="finish">Подтвердить завершение</button></form></details>'''
     return f'''<section class="panel stack">{finish}<details><summary class="button secondary">Удалить договор</summary>
 <p>Удалить можно договор без начислений и оплат.</p>
-<form method="post" action="{path}" data-inline>
+<form method="post" action="{path}" data-inline>{revisions.field(revisions.version(lease))}
 <button name="action" value="delete">Подтвердить удаление</button></form></details></section>'''
 
 
@@ -128,7 +128,7 @@ async def owned(request, kind, key, *, lock=False):
         query = query.join(Premises).where(Premises.landlord_id == request[ctx.landlord])
     else:
         query = query.where(model.landlord_id == request[ctx.landlord])
-    obj = await request[ctx.db].scalar(query.with_for_update(of=model) if lock else query)
+    obj = await request[ctx.db].scalar(query.with_for_update(of=model).execution_options(populate_existing=True) if lock else query.execution_options(populate_existing=True))
     if obj is None:
         raise web.HTTPNotFound()
     return obj
@@ -199,12 +199,12 @@ async def edit(request):
     elif record_id:
         delete = f"""<section class="panel"><details><summary>Удаление записи</summary>
 <p>Связанные записи могут быть удалены вместе с этой записью. Действие необратимо.</p>
-<form method="post" action="{action}" data-inline><label>Введите УДАЛИТЬ<input name="confirmation" required autocomplete="off"></label>
+<form method="post" action="{action}" data-inline>{revisions.field(revisions.version(obj))}<label>Введите УДАЛИТЬ<input name="confirmation" required autocomplete="off"></label>
 <button name="action" value="delete">Подтвердить удаление</button></form></details></section>"""
     title = f"Договор №{obj.contract_no}" if kind == "leases" and obj else TITLES[kind]
     return page(title, f"""<div class="section-head"><h1>{e(title)}</h1><a href="/app/directory">Справочники</a></div>
 <div class="stack" data-directory-content><section class="panel">
-<form method="post" action="{action}" data-inline><div class="grid">{fields_html}</div>
+<form method="post" action="{action}" data-inline>{revisions.field(revisions.version(obj))}<div class="grid">{fields_html}</div>
 <button>Сохранить</button></form></section>{delete}</div>""", signed_in=True)
 
 
@@ -223,6 +223,10 @@ async def save(request):
     if kind == "premises":
         await db.scalar(select(Landlord.id).where(Landlord.id == landlord).with_for_update())
     obj = await owned(request, kind, int(record_id), lock=True) if record_id else None
+    if kind == "landlord":
+        obj = await db.get(Landlord, landlord, with_for_update=True, populate_existing=True)
+    if obj is not None:
+        revisions.verify(data, revisions.version(obj), request.path)
     try:
         action = data.get("action")
         if action == "delete":

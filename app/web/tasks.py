@@ -8,7 +8,7 @@ from app.db.enums import TaskPriority, TaskStatus
 from app.db.models import Lease, Notification, Task, Tenant
 from app.services import task_service
 from app.services.notification_service import cabinet_notice
-from app.web import context as ctx
+from app.web import context as ctx, revisions
 from app.web.finance import today
 from app.web.pages import e, page
 
@@ -22,7 +22,7 @@ def task_form(task=None):
         for key, name in PRIORITIES.items()
     )
     action = f"/app/tasks/{task.id}" if task else "/app/tasks"
-    return f"""<form method="post" action="{action}" data-inline>
+    return f"""<form method="post" action="{action}" data-inline>{revisions.field(revisions.version(task))}
 <label>Название<input name="title" value="{e(task.title if task else '')}" required maxlength="500"></label>
 <label>Описание<textarea name="description" rows="3" maxlength="4000">{e(task.description if task else '')}</textarea></label>
 <div class="grid"><label>Исполнитель<input name="assignee" value="{e(task.assignee if task else '')}" maxlength="64"></label>
@@ -42,7 +42,7 @@ def render_tasks(items, *, done: bool, unread: int):
 <span class="status-chip">Приоритет: {PRIORITIES[task.priority]}</span>
  · {"Выполнена" if done else "Срок"}: {e(task_date(task, done))}</span></summary>
 <div class="detail-body stack">{task_form(task)}
-<form method="post" action="/app/tasks/{task.id}/action" data-inline data-confirm="Удалить задачу?">
+<form method="post" action="/app/tasks/{task.id}/action" data-inline data-confirm="Удалить задачу?">{revisions.field(revisions.version(task))}
 <button class="secondary" name="action" value="delete">Удалить задачу</button></form></div></details></article>""")
     create = "" if done else f'''<div class="grid">
 <details class="panel"><summary>Новая задача</summary>{task_form()}</details>
@@ -92,7 +92,7 @@ async def read_inbox(request):
 
 async def load_task(request, *, lock=False):
     query = select(Task).where(Task.id == int(request.match_info["id"]), Task.landlord_id == request[ctx.landlord])
-    task = await request[ctx.db].scalar(query.with_for_update() if lock else query)
+    task = await request[ctx.db].scalar(query.with_for_update().execution_options(populate_existing=True) if lock else query)
     if task is None:
         raise web.HTTPNotFound()
     return task
@@ -104,7 +104,7 @@ async def detail(request):
     return page("Задача", f"""
 <div class="section-head"><h1>{e(task.title)}</h1><a href="/app/tasks">Все задачи</a></div>
 <div class="stack"><section class="panel">{task_form(task)}</section>
-<section class="panel"><form method="post" action="/app/tasks/{task.id}/action">{finish}
+<section class="panel"><form method="post" action="/app/tasks/{task.id}/action">{revisions.field(revisions.version(task))}{finish}
 <details><summary>Удаление задачи</summary><p>Задача будет удалена из кабинета.</p>
 <button name="action" value="delete">Подтвердить удаление</button></details></form></section></div>""", signed_in=True)
 
@@ -125,6 +125,7 @@ async def save(request):
                     signed_in=True, status=422)
     db = request[ctx.db]
     if task:
+        revisions.verify(data, revisions.version(task), request.path)
         await task_service.update_task(db, task.id, title=title, priority=priority, assignee=assignee,
                                        recalculate_due=False)
         task.description = description
@@ -143,6 +144,7 @@ async def action(request):
     was_done = task.status == TaskStatus.done
     data = await request.post()
     db = request[ctx.db]
+    revisions.verify(data, revisions.version(task), f"/app/tasks/{task.id}")
     if data.get("action") == "done":
         await task_service.mark_done(db, task.id)
         await task_service.mark_task_notifications_read(db, task.id)

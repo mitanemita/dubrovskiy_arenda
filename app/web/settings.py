@@ -3,12 +3,12 @@ import re
 from decimal import Decimal
 
 from aiohttp import web
-from sqlalchemy import select
+from sqlalchemy import select, func
 
-from app.db.models import Landlord
+from app.db.models import FinancialTerm, Landlord
 from app.db.seed_defaults import DEFAULT_SETTINGS
 from app.services import reset_service, settings_service
-from app.web import context as ctx
+from app.web import context as ctx, revisions
 from app.web.finance import claim_submission, form_error, today
 from app.web.pages import e, page
 from app.web.payments import selected_month
@@ -36,8 +36,13 @@ async def reset_form(request):
 <button>Подтвердить сброс</button></form></details>"""
 
 
+async def revision(db, owner):
+    return str(await db.scalar(select(func.max(FinancialTerm.id)).where(FinancialTerm.landlord_id == owner)) or 0)
+
+
 async def index(request):
     db, landlord = request[ctx.db], request[ctx.landlord]
+    current_revision = await revision(db, landlord)
     controls = []
     enabled = await settings_service.get_setting(db, landlord, "penalty_enabled") == "1"
     for key, title in EDITABLE.items():
@@ -50,7 +55,7 @@ async def index(request):
                     + '<fieldset disabled>' + ''.join(controls) + '</fieldset>'
                     + ('Пеня включена' if enabled else 'Пеня выключена'), signed_in=True)
     return page("Настройки", f"""<h1>Настройки учёта</h1><div class="stack"><section class="panel">
-<form method="post"><div class="grid">{''.join(controls)}</div>
+<form method="post">{revisions.field(current_revision)}<div class="grid">{''.join(controls)}</div>
 <label>Начисление пени<select name="penalty_enabled">
 <option value="0" {'' if enabled else 'selected'}>Выключено</option>
 <option value="1" {'selected' if enabled else ''}>Включено</option></select></label>
@@ -72,6 +77,7 @@ async def save(request):
         return form_error("Выберите режим начисления пени.")
     # Сериализуем сохранение набора веб-настроек для одного владельца.
     await db.execute(select(Landlord.id).where(Landlord.id == landlord).with_for_update())
+    revisions.verify(data, await revision(db, landlord), request.path)
     for key, value in {**values, "penalty_enabled": penalty}.items():
         await settings_service.set_setting(db, landlord, key, value)
     await db.commit()

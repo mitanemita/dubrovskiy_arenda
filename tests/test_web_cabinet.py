@@ -32,6 +32,11 @@ async def web_session(postgres_engine, migrate):
         yield session
 
 
+async def current_revision(client, path, headers=None):
+    html = await (await client.get(path, headers=headers)).text()
+    return re.search(r'name="revision" value="([^"]*)"', html)[1]
+
+
 async def test_key_expiration_and_reissue(web_session):
     db = web_session
     employee_id = 770001
@@ -230,13 +235,13 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         task_list = await client.get("/app/tasks", headers=headers)
         assert 'id="task-workspace"' in await task_list.text()
         changed = await client.post(f"/app/tasks/{tasks[0].id}", headers=headers, allow_redirects=False,
-                                    data={"title": "Одна", "priority": "high", "due_date": "2027-01-25"})
+                                    data={"revision": await current_revision(client, f"/app/tasks/{tasks[0].id}", headers), "title": "Одна", "priority": "high", "due_date": "2027-01-25"})
         assert changed.status == 303 and tasks[0].due_date == date(2027, 1, 25)
         assert tasks[0].priority.value == "high"
         task_list = await client.get("/app/tasks", headers=headers)
         assert 'data-priority="high"' in await task_list.text()
         cleared_due = await client.post(f"/app/tasks/{tasks[0].id}", headers=headers, allow_redirects=False,
-                                        data={"title": "Одна", "priority": "high", "due_date": ""})
+                                        data={"revision": await current_revision(client, f"/app/tasks/{tasks[0].id}", headers), "title": "Одна", "priority": "high", "due_date": ""})
         assert cleared_due.status == 303 and tasks[0].due_date is None
         completed = await client.post("/app/tasks/complete", headers=headers,
                                       data=MultiDict(("task", str(task.id)) for task in tasks),
@@ -258,6 +263,7 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         monkeypatch.setattr(server.directory_forms, "today", lambda: ending - timedelta(days=30))
         contract_path = f"/app/directory/leases/{lease_id}"
         edited_lease = await client.post(contract_path, headers=headers, allow_redirects=False, data={
+            "revision": await current_revision(client, contract_path, headers),
             "premises_id": str(premises_id), "rent_amount": "1000", "payment_day": "5", "lease_months": "23",
         })
         assert edited_lease.status == 303 and lease.end_date == ending
@@ -284,7 +290,7 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         })
         assert paid_residual.status == 303 and historic_rent.paid_amount == Decimal("1100")
         deleted = await client.post(contract_path, headers=headers,
-                                    data={"confirmation": "УДАЛИТЬ", "action": "delete"}, allow_redirects=False)
+                                    data={"revision": await current_revision(client, contract_path, headers), "confirmation": "УДАЛИТЬ", "action": "delete"}, allow_redirects=False)
         assert deleted.status == 422
         assert "Договор с начислениями или оплатами" in await deleted.text()
         assert (await client.get(contract_path, headers=headers, allow_redirects=False)).status == 200
@@ -339,6 +345,8 @@ async def test_lease_term_and_dashboard_warning(web_session, monkeypatch):
 
     async with TestClient(TestServer(app)) as client:
         async def post(path, data):
+            if path.startswith("/app/directory/") and not path.endswith("/new"):
+                data = {**data, "revision": await current_revision(client, path, headers)}
             return await client.post(path, headers=headers, data=data, allow_redirects=False)
 
         async def dashboard():
@@ -430,6 +438,8 @@ async def test_move_out_preserves_partial_payment_and_blocks_deletion(web_sessio
 
     async with TestClient(TestServer(app)) as client:
         async def post(path, data):
+            if path.startswith("/app/directory/") and not path.endswith("/new"):
+                data = {**data, "revision": await current_revision(client, path, headers)}
             return await client.post(path, headers=headers, data=data, allow_redirects=False)
 
         async def create_contract(number):
@@ -930,6 +940,7 @@ async def test_change_contract_target_by_whole_litera(operator_cabinet):
     assert all(room.label not in page for room in [*source, *target, elsewhere, unassigned, foreign])
 
     fields = {"premises_id": new_choice, "rent_amount": "9000", "payment_day": "5"}
+    fields["revision"] = await current_revision(client, lease_url)
     result = await client.post(lease_url, data=fields, allow_redirects=False)
     assert result.status == 303
     parent_id = lease.premises_id
@@ -941,8 +952,10 @@ async def test_change_contract_target_by_whole_litera(operator_cabinet):
     assert not any(room.id in occupants for room in [*source, elsewhere])
     assert (await db.get(Charge, charge_id)).lease_id == lease.id
 
+    fields["revision"] = await current_revision(client, lease_url)
     result = await client.post(lease_url, data=fields, allow_redirects=False)
     assert result.status == 303 and lease.premises_id == parent_id
+    fields["revision"] = await current_revision(client, lease_url)
     result = await client.post(lease_url, data={**fields, "premises_id": "litera:0:У9"}, allow_redirects=False)
     assert result.status == 422
 
