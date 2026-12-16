@@ -10,7 +10,7 @@ from app.db.enums import ChargeStatus, ChargeType, LeaseStatus
 from app.db.models import Charge, Expense, Lease, Premises, Tenant
 from app.domain.allocation import charge_status
 from app.services import adjustment_service, billing_service, payment_service
-from app.web.finance import EXPENSES, form_error, today
+from app.web.finance import EXPENSES, claim_submission, form_error, today
 from app.web.pages import alphabetical, e, page
 
 CHARGE_LABELS = {
@@ -106,7 +106,7 @@ async def contract_index(request):
 <summary>{e(name)} <span class="metadata">{e(premises)} · № {e(lease.contract_no)} · {display}</span></summary>
 <div class="detail-body" data-panel-target><a href="{path}">Карточка договора</a></div>
 </details></article>""")
-    token = request["new_submission"]()
+    token = request["new_submission"]("/app/finance/contracts/batch")
     return page("Оплаты", f"""<div class="section-head"><h1>Оплаты</h1>
 <form method="get" class="month-picker"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
 <button class="secondary">Показать</button></form></div>
@@ -133,8 +133,7 @@ async def record_selected(request):
             if not re.fullmatch(r"[0-9]{1,10}", raw_id) or not 0 < int(raw_id) < 2**31:
                 raise ValueError("Проверьте выбранные договоры.")
             balances[int(raw_id)] = amount(raw_amount)
-        if not request["take_submission"](str(form.get("submission", ""))):
-            raise ValueError("Подтверждение уже использовано. Обновите список оплат.")
+        await claim_submission(request, form)
         leases = (await db.scalars(select(Lease).join(Tenant).where(
             Lease.id.in_(balances), Tenant.landlord_id == request["landlord"],
         ).order_by(Lease.id).with_for_update(of=Lease))).all()
@@ -193,7 +192,7 @@ async def contract(request):
 def payment_form(request, action, period, button, *, value=None, expected=None, description="К оплате за месяц"):
     if expected is not None and expected <= 0:
         return ""
-    key = request["new_submission"]()
+    key = request["new_submission"](action)
     fields = (f'<input type="hidden" name="expected" value="{expected}"><p>{description}: <strong>{expected} ₽</strong></p>'
               if expected is not None else
               f'<label>Сумма, ₽<input name="amount" inputmode="decimal" value="{e(value)}" required></label>')
@@ -224,8 +223,7 @@ async def record(request):
         existing_charge = re.fullmatch(r"charge\.[0-9]{1,10}", operation) is not None
         if not existing_charge and not can_pay(lease, period, today()):
             raise ValueError("Договор не действует в выбранном месяце.")
-        if not request["take_submission"](str(data.get("submission", ""))):
-            raise ValueError("Форма уже отправлена или устарела. Обновите страницу договора.")
+        await claim_submission(request, data)
         actor = request["operator_id"]
         current_day = today()
         if operation in {"period", "rent"}:
@@ -274,7 +272,7 @@ async def adjustment_target(request, *, lock=False):
         query = select(Charge).join(Lease).join(Tenant).where(
             Charge.id == record_id, Tenant.landlord_id == request["landlord"],
         )
-    record = await db.scalar(query.with_for_update() if lock else query)
+    record = await db.scalar(query.with_for_update(of=Expense if kind == "expense" else Charge) if lock else query)
     if record is None:
         raise web.HTTPNotFound()
     return kind, record

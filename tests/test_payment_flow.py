@@ -285,3 +285,75 @@ async def test_reset_is_scoped_to_landlord(session, lease):
     await payment_service.pay_period(session, other_lease.id, date(2026, 4, 1), confirmed_by_id=None, today=date(2026, 4, 5))
     await reset_service.reset_finances(session, landlord_id, None, date(2026, 4, 10))
     assert other_charge.paid_amount == Decimal("3000")
+
+
+async def test_two_transactions_confirm_once(session, lease, postgres_engine):
+    import asyncio
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.db.models import Payment, PaymentAllocation
+
+    day = date(2026, 4, 1)
+    charge = await billing_service.create_rent_charge(session, lease, day)
+    payment = await payment_service.register_payment(session, lease.id, Decimal("10.005"))
+    await session.commit()
+    factory = async_sessionmaker(postgres_engine, autoflush=False)
+    barrier = asyncio.Barrier(2)
+
+    async def confirm():
+        async with factory.begin() as db:
+            row = await db.get(Payment, payment.id)
+            await db.get(Charge, charge.id)
+            await barrier.wait()
+            try:
+                return (await payment_service.confirm_payment(db, row, None, day))["allocated"]
+            except ValueError as exc:
+                assert "уже обработан" in str(exc)
+                return None
+
+    results = await asyncio.wait_for(asyncio.gather(confirm(), confirm()), 10)
+    assert set(results) == {Decimal("10.01"), None}
+    await session.refresh(charge)
+    assert charge.paid_amount == Decimal("10.01")
+    assert (await session.scalars(select(PaymentAllocation.amount))).all() == [charge.paid_amount]
+
+
+async def test_concurrent_period_and_expenses(session, lease, postgres_engine):
+    import asyncio
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.services import expense_service
+
+    owner = await session.scalar(select(Tenant.landlord_id).where(Tenant.id == lease.tenant_id))
+    await settings_service.set_setting(session, owner, "server_cost", "123.455")
+    await session.commit()
+    factory = async_sessionmaker(postgres_engine, autoflush=False)
+    day = date(2026, 4, 1)
+
+    async def create():
+        async with factory.begin() as db:
+            contract = await db.get(Lease, lease.id)
+            first = await billing_service.create_rent_charge(db, contract, day)
+            assert first is await billing_service.create_rent_charge(db, contract, day)
+            return await expense_service.generate_fixed_expenses(db, owner, day)
+
+    assert sum(await asyncio.wait_for(asyncio.gather(create(), create()), 10)) == 1
+    assert len((await session.scalars(select(Charge))).all()) == 1
+    assert (await expense_service.list_expenses(session, owner, day))[0].amount == Decimal("123.46")
+
+
+async def test_rollback_allocation_and_retry(session, lease, postgres_engine):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.db.models import Payment, PaymentAllocation
+
+    day = date(2026, 4, 1)
+    charge = await billing_service.create_rent_charge(session, lease, day)
+    await session.commit()
+    factory = async_sessionmaker(postgres_engine, autoflush=False)
+    async with factory() as db:
+        await payment_service.pay_period(db, lease.id, day, confirmed_by_id=None, today=day)
+        await db.flush()
+        # Closing without commit must roll back both the balance and the ledger.
+    await session.refresh(charge)
+    assert charge.paid_amount == 0
+    assert await session.scalar(select(Payment.id)) is None
+    assert await session.scalar(select(PaymentAllocation.id)) is None
+    assert await payment_service.pay_period(session, lease.id, day, confirmed_by_id=None, today=day) == charge.amount

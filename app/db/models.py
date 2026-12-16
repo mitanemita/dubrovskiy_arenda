@@ -10,6 +10,9 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
+    Index,
+    text,
     Boolean,
     Date,
     DateTime,
@@ -495,3 +498,21 @@ class Adjustment(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+Index("uq_charge_period", Charge.lease_id, Charge.type, Charge.period, unique=True, postgresql_where=text("type IN ('rent','electricity','penalty')"))
+
+Index("uq_auto_expense_period", Expense.landlord_id, Expense.category, Expense.period, unique=True, postgresql_where=text("mode = 'auto'"))
+
+Index("ix_charge_period_lease", Charge.period, Charge.lease_id)
+
+Index("ix_allocation_charge", PaymentAllocation.charge_id)
+
+Index("ix_payment_lease_period", Payment.lease_id, Payment.period)
+
+Index("ix_lease_premises", Lease.premises_id)
+
+Charge.__table__.append_constraint(CheckConstraint("amount >= 0 AND amount < 'NaN' AND paid_amount >= 0 AND paid_amount < 'NaN'", name="ck_charges_money"))
+
+Payment.__table__.append_constraint(CheckConstraint("amount > 0 AND amount < 'NaN'", name="ck_payments_money"))
+
+PaymentAllocation.__table__.append_constraint(CheckConstraint("amount > 0 AND amount < 'NaN'", name="ck_payment_allocations_money"))

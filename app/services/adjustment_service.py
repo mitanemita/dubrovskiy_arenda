@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Adjustment, Charge, Expense
+from app.db.models import Adjustment, Charge, Expense, Lease, Tenant
+from app.domain.money import money
 
 # Разрешённые сущности для корректировки: тип -> (модель, поле суммы)
 _ENTITIES = {
@@ -58,7 +60,16 @@ async def correct_amount(
         raise ValueError(f"Недопустимый тип для корректировки: {entity_type}")
 
     model, field = _ENTITIES[entity_type]
-    obj = await session.get(model, entity_id)
+    new_amount = money(new_amount)
+    if new_amount < 0:
+        raise ValueError("Сумма не может быть отрицательной.")
+    await session.flush()
+    query = select(model).where(model.id == entity_id)
+    if model is Charge:
+        query = query.join(Lease).join(Tenant).where(Tenant.landlord_id == landlord_id)
+    else:
+        query = query.where(Expense.landlord_id == landlord_id)
+    obj = await session.scalar(query.with_for_update(of=model).execution_options(populate_existing=True))
     if obj is None:
         raise ValueError(f"{entity_type} c id={entity_id} не найден")
 

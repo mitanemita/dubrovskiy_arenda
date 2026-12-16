@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import ChargeStatus, ChargeType, LeaseStatus
@@ -12,6 +12,7 @@ from app.db.models import Charge, Lease, Meter, MeterReading, Tenant
 from app.domain import billing
 from app.domain.allocation import charge_status
 from app.services import settings_service
+from app.services.finance_lock import lock_lease
 
 
 async def _landlord_id_for_lease(session: AsyncSession, lease: Lease) -> int:
@@ -33,7 +34,7 @@ async def _existing_charge(
             Charge.lease_id == lease_id,
             Charge.type == charge_type,
             Charge.period == period,
-        )
+        ).with_for_update().execution_options(populate_existing=True)
     )
     return result.scalars().first()
 
@@ -41,6 +42,7 @@ async def _existing_charge(
 async def create_rent_charge(session: AsyncSession, lease: Lease, period: date) -> Charge:
     """Начисление аренды за период (идемпотентно по lease+type+period)."""
     period = period_start(period)
+    lease = await lock_lease(session, lease.id)
     existing = await _existing_charge(session, lease.id, ChargeType.rent, period)
     if existing:
         return existing
@@ -109,6 +111,7 @@ async def create_electricity_charge(session: AsyncSession, lease: Lease, period:
     (например, введено только начальное показание счётчика).
     """
     period = period_start(period)
+    lease = await lock_lease(session, lease.id)
     existing = await _existing_charge(session, lease.id, ChargeType.electricity, period)
     if existing:
         return existing
@@ -136,10 +139,14 @@ async def sync_electricity_charges(
     """После ввода/исправления показаний: создаёт или пересчитывает начисление
     электричества за период по активным договорам помещения (за любой месяц)."""
     period = period_start(period)
+    await session.flush()
     leases = (
         await session.execute(
             select(Lease).where(Lease.premises_id == premises_id, Lease.status == LeaseStatus.active,
+                                func.coalesce(Lease.start_date, Lease.contract_date) <= today,
+                                func.date_trunc("month", func.coalesce(Lease.start_date, Lease.contract_date)) <= period,
                                 or_(Lease.end_date.is_(None), Lease.end_date >= period))
+            .order_by(Lease.id).with_for_update(key_share=True).execution_options(populate_existing=True)
         )
     ).scalars().all()
     charges: list[Charge] = []
@@ -171,7 +178,7 @@ async def outstanding_principal(session: AsyncSession, lease_id: int, period: da
     )
     total = Decimal("0")
     for ch in result.scalars().all():
-        total += (ch.amount - ch.paid_amount)
+        total += max(ch.amount - ch.paid_amount, Decimal("0"))
     return total if total > 0 else Decimal("0")
 
 
@@ -187,6 +194,7 @@ async def upsert_penalty_charge(
     if await settings_service.get_setting(session, landlord_id, "penalty_enabled") != "1":
         return None
     period = period_start(period)
+    lease = await lock_lease(session, lease.id)
     base = await outstanding_principal(session, lease.id, period)
     if base <= 0:
         return None
