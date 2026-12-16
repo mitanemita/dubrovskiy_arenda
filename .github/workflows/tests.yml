@@ -85,10 +85,13 @@ jobs:
           if [[ "$BASE" =~ ^0+$ || -z "$BASE" ]]; then BASE=$(git merge-base origin/main HEAD); fi
           python ops/check_secrets.py "$BASE"
           python -m pip install detect-secrets==1.5.0
-          git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
+          if ! git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline >/dev/null 2>&1; then
+            echo "Secret scan failed. Review privately on a trusted machine."
+            exit 1
+          fi
       - name: Validate standalone reverse proxy example
         run: |
-          docker run --rm -v "$PWD/ops/nginx.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine sh -ec '
-            apk add --no-cache openssl
-            openssl req -new -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=rent.example.org -keyout /etc/nginx/arenda.key -out /etc/nginx/arenda.crt
-            nginx -t'
+          openssl req -new -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=rent.example.org -keyout "$RUNNER_TEMP/arenda.key" -out "$RUNNER_TEMP/arenda.crt"
+          docker run --rm -v "$PWD/ops/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$RUNNER_TEMP/arenda.key:/etc/nginx/arenda.key:ro" \
+            -v "$RUNNER_TEMP/arenda.crt:/etc/nginx/arenda.crt:ro" nginx:alpine nginx -t
