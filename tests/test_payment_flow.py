@@ -378,3 +378,16 @@ async def test_no_new_rent_outside_lease(session, lease):
         with pytest.raises(ValueError):
             await billing_service.create_rent_charge(session, lease, day)
     assert await session.scalar(select(Charge.id)) is None
+
+
+async def test_reconciliation_detects_inconsistent_balance_without_repair(session, lease):
+    from app.scripts.check_finances import inspect_finances
+
+    charge = await billing_service.create_rent_charge(session, lease, date(2026, 4, 1))
+    await session.flush()
+    assert not any((await inspect_finances(session)).values())
+    charge.paid_amount = Decimal("123")
+    await session.flush()
+    assert (await inspect_finances(session))["charge_balance"] == 1
+    await session.refresh(charge)
+    assert charge.paid_amount == 123
