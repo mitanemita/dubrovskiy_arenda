@@ -14,7 +14,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import LeaseStatus, OrgType
-from app.db.models import Charge, Landlord, Lease, Meter, Payment, Premises, PropertySite, Tenant
+from app.db.models import Charge, Landlord, Lease, Meter, MeterReading, Payment, Premises, PropertySite, Tenant
 from app.services.notification_service import close_lease_reminders
 
 # Реквизиты арендодателя, правимые через бота: поле -> (подпись, тип валидации)
@@ -443,18 +443,24 @@ async def delete_tenant(session: AsyncSession, tenant_id: int) -> bool:
 
 
 async def delete_meter(session: AsyncSession, meter_id: int) -> bool:
-    meter = await session.get(Meter, meter_id)
+    await session.flush()
+    meter = await session.get(Meter, meter_id, with_for_update=True)
     if meter is None:
         return False
+    if await session.scalar(select(MeterReading.id).where(MeterReading.meter_id == meter_id).limit(1)):
+        raise ValueError("Нельзя удалить счётчик с показаниями.")
     await session.delete(meter)
     return True
 
 
 async def delete_premises(session: AsyncSession, premises_id: int) -> bool:
     """Удаляет помещение, если с ним не связаны договоры."""
-    premises = await session.get(Premises, premises_id)
+    await session.flush()
+    premises = await session.get(Premises, premises_id, with_for_update=True)
     if premises is None:
         return False
+    if await session.scalar(select(Meter.id).where(Meter.premises_id == premises_id).limit(1)):
+        raise ValueError("Сначала проверьте привязанные счётчики. Удалять можно только пустые.")
     has_lease = (await session.execute(
         select(Lease.id).where(Lease.premises_id == premises_id).limit(1)
     )).first() is not None

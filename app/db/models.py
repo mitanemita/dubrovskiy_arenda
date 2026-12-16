@@ -144,6 +144,7 @@ class Premises(TimestampMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("landlord_id", "map_contour_id", name="uq_premises_landlord_map_contour"),
+        Index("ix_premises_landlord_litera", "landlord_id", "litera"),
     )
 
     map_contour_id: Mapped[str | None] = mapped_column(String(64))
