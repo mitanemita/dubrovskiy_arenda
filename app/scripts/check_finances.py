@@ -29,10 +29,21 @@ CHECKS = {
     "invalid_money": """
         SELECT id FROM charges WHERE amount<0 OR paid_amount<0 OR amount='NaN' OR paid_amount='NaN'
         UNION ALL SELECT id FROM payments WHERE amount<=0 OR amount='NaN'
-        UNION ALL SELECT id FROM payment_allocations WHERE amount<=0 OR amount='NaN'""",
+        UNION ALL SELECT id FROM expenses WHERE amount<0 OR amount='NaN'
+        UNION ALL SELECT id FROM standalone_receipts WHERE amount<=0 OR amount='NaN'
+        UNION ALL SELECT id FROM leases WHERE rent_amount<=0 OR rent_amount='NaN'
+        UNION ALL SELECT id FROM payment_allocations WHERE amount<=0 OR amount='NaN' """,
     "non_monthly_period": """
         SELECT id FROM charges WHERE extract(day FROM period)<>1
         UNION ALL SELECT id FROM expenses WHERE mode='auto' AND extract(day FROM period)<>1""",
+    "invalid_reading": """
+        SELECT id FROM meter_readings WHERE curr_value < prev_value OR prev_value < 0
+        OR curr_value='NaN' OR consumption <> curr_value-prev_value""",
+    "adjustment_scope": """
+        SELECT a.id FROM adjustments a LEFT JOIN expenses e ON a.entity_type='expense' AND a.entity_id=e.id
+        LEFT JOIN charges c ON a.entity_type='charge' AND a.entity_id=c.id
+        LEFT JOIN leases l ON l.id=c.lease_id LEFT JOIN tenants t ON t.id=l.tenant_id
+        WHERE e.landlord_id<>a.landlord_id OR t.landlord_id<>a.landlord_id""",
     "shared_meter_periods": """
         SELECT DISTINCT m.premises_id, r.period
         FROM meters m JOIN meter_readings r ON r.meter_id=m.id

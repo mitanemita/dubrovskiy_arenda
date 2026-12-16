@@ -1,5 +1,7 @@
 """Формы ручного учёта."""
 import re
+from hashlib import sha256
+from unicodedata import normalize
 from datetime import date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -75,15 +77,22 @@ def form_error(text):
                 signed_in=True, status=422)
 
 
-async def claim_submission(request, data):
+REFERENCE_FIELD = '<label>ID банковской операции (необязательно)<input name="external_id" maxlength="128" autocomplete="off"></label>'
+
+
+async def claim_submission(request, data, *, incoming=False):
     token = str(data.get("submission", ""))
     if not request[ctx.valid_submission](token):
         raise ValueError("Форма устарела. Откройте её заново.")
     db = request[ctx.db]
-    statement = insert(FinanceSubmission).values(token=token, landlord_id=request[ctx.landlord])
-    claimed = await db.scalar(statement.on_conflict_do_nothing(
-        index_elements=[FinanceSubmission.token],
-    ).returning(FinanceSubmission.token))
+    ref = normalize("NFC", str(data.get("external_id", "")).strip()) if incoming else ""
+    if len(ref) > 128 or (ref and not ref.isprintable()):
+        raise ValueError("Проверьте идентификатор операции.")
+    digest = sha256(ref.encode()).hexdigest() if ref else None
+    statement = insert(FinanceSubmission).values(token=token, landlord_id=request[ctx.landlord], external_digest=digest)
+    claimed = await db.scalar(statement.on_conflict_do_nothing().returning(FinanceSubmission.token))
+    if claimed is None and ref:
+        raise ValueError("Этот идентификатор уже учтён. Сверьте поступление.")
     if claimed is None:
         raise ValueError("Эта форма уже отправлена.")
 
@@ -152,7 +161,7 @@ def receipt_form(request, period):
 <input type="hidden" name="submission" value="{submission}">
 <div class="grid"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
 <label>Сумма, ₽<input name="amount" inputmode="decimal" required></label></div>
-<button>Записать поступление</button></form>"""
+{REFERENCE_FIELD}<button>Записать поступление</button></form>"""
 
 
 async def save_receipt(request):
@@ -161,7 +170,7 @@ async def save_receipt(request):
         period, amount = entry(data)
         if amount <= 0:
             raise ValueError("Введите положительную сумму.")
-        await claim_submission(request, data)
+        await claim_submission(request, data, incoming=True)
     except ValueError as exc:
         return form_error(str(exc))
     db = request[ctx.db]

@@ -161,6 +161,7 @@ async def pay_period(
     total = sum((c.amount - c.paid_amount for c in charges), Decimal("0"))
     if total <= 0:
         return Decimal("0")
+    total = payment_amount(total)
     payment = Payment(lease_id=lease_id, amount=total, period=period, payment_date=today,
                       source=DataSource.manual, status=PaymentStatus.confirmed,
                       confirmed_by_id=confirmed_by_id, confirmed_at=datetime.now(UTC))

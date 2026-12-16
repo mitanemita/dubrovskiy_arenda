@@ -354,6 +354,9 @@ class FinanceSubmission(Base):
     """Форма ручного учёта, записанная в одной транзакции с операцией."""
 
     __tablename__ = "finance_submissions"
+    __table_args__ = (UniqueConstraint("landlord_id", "external_digest", name="uq_external_ref"),)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, server_default=func.now())
+    external_digest: Mapped[str | None] = mapped_column(String(64))
 
     token: Mapped[str] = mapped_column(String(32), primary_key=True)
     landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
@@ -532,3 +535,22 @@ class SchedulerCheckpoint(Base):
 
     job: Mapped[str] = mapped_column(String(32), primary_key=True)
     completed: Mapped[date] = mapped_column(Date)
+
+
+class FinancialTerm(Base):
+    """Append-only observations. The latest entry for an effective month wins."""
+    __tablename__ = "financial_terms"
+    __table_args__ = (Index("ix_term_lookup", "landlord_id", "key", "effective", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id"))
+    key: Mapped[str] = mapped_column(String(64))
+    effective: Mapped[date] = mapped_column(Date)
+    value: Mapped[str] = mapped_column(Text)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+Index("ix_web_sessions_expires_at", WebSession.expires_at)
+Index("ix_web_access_keys_expires_at", WebAccessKey.expires_at)
+Expense.__table__.append_constraint(CheckConstraint("amount >= 0 AND amount < 'NaN'", name="ck_expenses_money"))
+StandaloneReceipt.__table__.append_constraint(CheckConstraint("amount > 0 AND amount < 'NaN'", name="ck_standalone_receipts_money"))

@@ -10,7 +10,7 @@ from app.db.enums import ChargeType, LeaseStatus
 from app.db.models import Charge, Expense, Lease, Premises, Tenant
 from app.services import adjustment_service, billing_service, payment_service
 from app.web import context as ctx
-from app.web.finance import EXPENSES, claim_submission, form_error, today
+from app.web.finance import EXPENSES, REFERENCE_FIELD, claim_submission, form_error, today
 from app.web.pages import alphabetical, e, page
 
 CHARGE_LABELS = {
@@ -197,7 +197,7 @@ def payment_form(request, action, period, button, *, value=None, expected=None, 
               if expected is not None else
               f'<label>Сумма, ₽<input name="amount" inputmode="decimal" value="{e(value)}" required></label>')
     return f"""<form method="post" action="{action}" data-inline><input type="hidden" name="month" value="{period:%Y-%m}">
-<input type="hidden" name="submission" value="{key}">{fields}{button}</form>"""
+<input type="hidden" name="submission" value="{key}">{fields}{REFERENCE_FIELD}{button}</form>"""
 
 
 async def record_period(db, lease, period, kind, expected, actor, current_day):
@@ -223,7 +223,7 @@ async def record(request):
         existing_charge = re.fullmatch(r"charge\.[0-9]{1,10}", operation) is not None
         if not existing_charge and not can_pay(lease, period, today()):
             raise ValueError("Договор не действует в выбранном месяце.")
-        await claim_submission(request, data)
+        await claim_submission(request, data, incoming=True)
         actor = request[ctx.operator_id]
         current_day = today()
         if operation in {"period", "rent"}:

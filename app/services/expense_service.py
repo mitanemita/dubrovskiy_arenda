@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import ExpenseCategory, ExpenseMode
 from app.db.models import Expense, Landlord
-from app.domain.money import money
+from app.domain.money import stored_amount
 from app.services import settings_service
 from app.services.billing_service import period_start
 
@@ -32,7 +32,7 @@ async def add_expense(
     created_by_id: int | None = None,
 ) -> Expense:
     """Добавляет расход (по умолчанию ручной)."""
-    amount = money(amount)
+    amount = stored_amount(amount)
     if amount <= 0:
         raise ValueError("Расход должен быть положительным.")
     expense = Expense(
@@ -72,7 +72,7 @@ async def generate_fixed_expenses(session: AsyncSession, landlord_id: int, today
     await session.execute(select(Landlord.id).where(Landlord.id == landlord_id).with_for_update(key_share=True))
     created = 0
     for category, setting_key in _FIXED_SETTINGS.items():
-        amount = money(await settings_service.get_decimal(session, landlord_id, setting_key))
+        amount = stored_amount(await settings_service.get_decimal(session, landlord_id, setting_key))
         if amount <= 0:
             continue
         if await _auto_expense_exists(session, landlord_id, category, period):

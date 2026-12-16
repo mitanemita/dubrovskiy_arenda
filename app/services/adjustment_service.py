@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.db.enums import ChargeStatus
 from app.db.models import Adjustment, Charge, Expense, Lease, Tenant
 from app.domain.allocation import charge_status
-from app.domain.money import money
+from app.domain.money import stored_amount
 
 # Разрешённые сущности для корректировки: тип -> (модель, поле суммы)
 _ENTITIES = {
@@ -66,7 +66,7 @@ async def correct_amount(
         raise ValueError(f"Недопустимый тип для корректировки: {entity_type}")
 
     model, field = _ENTITIES[entity_type]
-    new_amount = money(new_amount)
+    new_amount = stored_amount(new_amount)
     if new_amount < 0:
         raise ValueError("Сумма не может быть отрицательной.")
     await session.flush()

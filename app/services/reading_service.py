@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import DataSource
 from app.db.models import Meter, MeterReading
-from app.domain.money import money
+from app.domain.money import stored_amount
 from app.domain.billing import consumption_from_readings
 from app.services.billing_service import period_start
 
@@ -43,9 +43,9 @@ async def upsert_reading(
     ручная корректировка через бота).
     """
     period = period_start(period)
-    curr_value = money(curr_value)
+    curr_value = stored_amount(curr_value)
     if prev_value is not None:
-        prev_value = money(prev_value)
+        prev_value = stored_amount(prev_value)
     if curr_value < 0 or (prev_value is not None and prev_value < 0):
         raise ValueError("Показания не могут быть отрицательными.")
     await session.flush()
