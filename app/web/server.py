@@ -80,9 +80,9 @@ async def dashboard(request):
 
 async def finance(request):
     db, landlord, period = request["db"], request["landlord"], month(request)
-    summary = await report_service.monthly_summary(db, landlord, period)
     expenses = await expense_service.list_expenses(db, landlord, period)
     debtors = await report_service.tenant_payment_status(db, landlord, period)
+    summary = await report_service.monthly_summary(db, landlord, period, status=debtors)
     electricity = await report_service.electricity_status(db, landlord, period)
     payments = await report_service.payments_by_premises(db, landlord, period)
     expenses = sorted(expenses, key=lambda item: alphabetical(finance_forms.EXPENSES[item.category]))

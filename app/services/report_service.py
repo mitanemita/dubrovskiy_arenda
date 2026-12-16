@@ -1,6 +1,7 @@
 """Отчёты для бота: платежи по помещениям, электричество."""
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
@@ -40,15 +41,20 @@ async def tenant_payment_status(session: AsyncSession, landlord_id: int, period:
     rows: list[dict] = []
     paid_count = 0
     total_debt = Decimal("0")
+    by_lease = defaultdict(list)
+    details = await session.execute(
+        select(Charge.lease_id, Charge.type, Charge.amount, Charge.paid_amount)
+        .join(Lease).join(Tenant)
+        .where(Tenant.landlord_id == landlord_id, Charge.period == period)
+        .order_by(Charge.id)
+    )
+    for lease_id, kind, amount, paid_amount in details:
+        by_lease[lease_id].append((kind, amount, paid_amount))
     for lease_id, tenant_name, tenant_phone, premises_label in leases:
-        charges = (await session.execute(
-            select(Charge.type, Charge.amount, Charge.paid_amount).where(
-                Charge.lease_id == lease_id, Charge.period == period
-            )
-        )).all()
+        charges = by_lease[lease_id]
         charged = sum((a for _, a, _ in charges), Decimal("0"))
         paid = sum((p for _, _, p in charges), Decimal("0"))
-        debt = charged - paid
+        debt = sum((max(a - p, Decimal(0)) for _, a, p in charges), Decimal(0))
         # Что именно не оплачено — по типам начислений
         unpaid_parts = []
         for ctype, amount, paid_amount in charges:
@@ -75,7 +81,7 @@ async def tenant_payment_status(session: AsyncSession, landlord_id: int, period:
     }
 
 
-async def monthly_summary(session: AsyncSession, landlord_id: int, period: date) -> dict:
+async def monthly_summary(session: AsyncSession, landlord_id: int, period: date, *, status=None) -> dict:
     """Сводка за месяц: доход, расход, электричество, число должников."""
     from app.db.models import Expense
 
@@ -92,6 +98,8 @@ async def monthly_summary(session: AsyncSession, landlord_id: int, period: date)
             StandaloneReceipt.landlord_id == landlord_id, StandaloneReceipt.period == period)
     )).scalar_one()
     allocated = (select(PaymentAllocation.payment_id, func.sum(PaymentAllocation.amount).label("total"))
+                 .join(Payment).join(Lease).join(Tenant)
+                 .where(Payment.period == period, Tenant.landlord_id == landlord_id)
                  .group_by(PaymentAllocation.payment_id).subquery())
     unallocated = (await session.execute(
         select(func.coalesce(func.sum(Payment.amount - func.coalesce(allocated.c.total, 0)), 0))
@@ -114,7 +122,8 @@ async def monthly_summary(session: AsyncSession, landlord_id: int, period: date)
         select(func.coalesce(func.sum(Expense.amount), 0))
         .where(Expense.landlord_id == landlord_id, Expense.period == period)
     )).scalar_one()
-    status = await tenant_payment_status(session, landlord_id, period)
+    if status is None:
+        status = await tenant_payment_status(session, landlord_id, period)
     return {
         "income": Decimal(str(income)) + Decimal(str(standalone)) + Decimal(str(unallocated)),
         "unallocated_income": Decimal(str(unallocated)),
@@ -150,36 +159,34 @@ async def electricity_status(session: AsyncSession, landlord_id: int, period: da
     Строки: {premises, has_reading, consumption, charged, paid, debt, is_paid}.
     """
     period = period_start(period)
-    premises = (await session.execute(
-        select(Premises.id, Premises.label)
-        .where(Premises.landlord_id == landlord_id, or_(
-            select(Meter.id).where(Meter.premises_id == Premises.id).exists(),
-            select(Charge.id).join(Lease, Lease.id == Charge.lease_id).where(
-                Lease.premises_id == Premises.id, Charge.type == ChargeType.electricity,
-                Charge.period == period).exists(),
-        ))
+    # Aggregate independently so multiple meters cannot multiply lease amounts.
+    readings = (
+        select(Meter.premises_id, func.count(MeterReading.id).label("n"),
+               func.sum(MeterReading.consumption).label("consumption"))
+        .join(Premises, Premises.id == Meter.premises_id)
+        .outerjoin(MeterReading, (MeterReading.meter_id == Meter.id) & (MeterReading.period == period))
+        .where(Premises.landlord_id == landlord_id)
+        .group_by(Meter.premises_id).subquery()
+    )
+    totals = (
+        select(Lease.premises_id, func.sum(Charge.amount).label("charged"),
+               func.sum(Charge.paid_amount).label("paid"),
+               func.sum(func.greatest(Charge.amount - Charge.paid_amount, 0)).label("debt"))
+        .join(Charge, Charge.lease_id == Lease.id).join(Tenant, Tenant.id == Lease.tenant_id)
+        .where(Tenant.landlord_id == landlord_id, Charge.type == ChargeType.electricity, Charge.period == period)
+        .group_by(Lease.premises_id).subquery()
+    )
+    result = await session.execute(
+        select(Premises.label, func.coalesce(readings.c.n, 0), func.coalesce(readings.c.consumption, 0),
+               func.coalesce(totals.c.charged, 0), func.coalesce(totals.c.paid, 0), func.coalesce(totals.c.debt, 0))
+        .outerjoin(readings, readings.c.premises_id == Premises.id)
+        .outerjoin(totals, totals.c.premises_id == Premises.id)
+        .where(Premises.landlord_id == landlord_id,
+               or_(readings.c.premises_id.is_not(None), totals.c.premises_id.is_not(None)))
         .order_by(Premises.label)
-    )).all()
-
-    rows: list[dict] = []
-    for pid, label in premises:
-        cons = (await session.execute(
-            select(func.coalesce(func.sum(MeterReading.consumption), 0))
-            .join(Meter, Meter.id == MeterReading.meter_id)
-            .where(Meter.premises_id == pid, MeterReading.period == period)
-        )).scalar_one()
-        n_readings = (await session.execute(
-            select(func.count()).select_from(MeterReading)
-            .join(Meter, Meter.id == MeterReading.meter_id)
-            .where(Meter.premises_id == pid, MeterReading.period == period)
-        )).scalar_one()
-        ch = (await session.execute(
-            select(func.coalesce(func.sum(Charge.amount), 0), func.coalesce(func.sum(Charge.paid_amount), 0))
-            .join(Lease, Lease.id == Charge.lease_id)
-            .where(Lease.premises_id == pid, Charge.type == ChargeType.electricity, Charge.period == period)
-        )).one()
-        charged, paid = Decimal(str(ch[0])), Decimal(str(ch[1]))
-        debt = charged - paid
+    )
+    rows = []
+    for label, n_readings, cons, charged, paid, debt in result:
         rows.append({
             "premises": label,
             "has_reading": n_readings > 0,
