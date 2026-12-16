@@ -1,3 +1,8 @@
+x-logging: &logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 # Сборка с версией: deploy.sh передаёт коммит/ветку/время (видно в журнале бота)
 x-build: &app-build
   context: .
@@ -8,6 +13,7 @@ x-build: &app-build
 
 services:
   db:
+    logging: *logs
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -24,6 +30,7 @@ services:
 
   # Одноразовое применение миграций Alembic (bot стартует после успеха)
   migrate:
+    logging: *logs
     build: *app-build
     command: alembic upgrade head
     env_file: .env
@@ -35,6 +42,7 @@ services:
 
   # Telegram-бот + планировщик (начисления, пеня, напоминания по задачам)
   bot:
+    logging: *logs
     build: *app-build
     restart: unless-stopped
     command: python -m app.bot.runner

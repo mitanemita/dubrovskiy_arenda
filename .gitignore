@@ -25,3 +25,29 @@ scratch_*.db
 # ОС
 .DS_Store
 Thumbs.db
+
+# Private material
+backups/
+uploads/
+data/
+*.sqlite*
+*.db
+*.dump
+*.backup
+*.sql*
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx
+id_rsa*
+id_ed25519*
+*.pdf
+*.xls*
+*.doc*
+*.csv
+*.zip
+*.tar*
+*.7z
+*.log
+!.env.example
