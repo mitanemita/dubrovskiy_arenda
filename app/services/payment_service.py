@@ -189,6 +189,10 @@ async def pay_electricity(
         Charge.lease_id == lease.id, Charge.period == period, Charge.type == ChargeType.electricity
     ).order_by(Charge.id).with_for_update().execution_options(populate_existing=True))).scalars().all()
     if not charges:
+        from app.services.billing_service import covers_month
+
+        if not covers_month(lease, period) or (lease.start_date or lease.contract_date) > today:
+            raise ValueError("Договор не действует в выбранном месяце.")
         charge = Charge(lease_id=lease.id, type=ChargeType.electricity, period=period,
                         amount=amount, paid_amount=Decimal("0"),
                         due_date=payment_due_date(period, lease.payment_day), status=ChargeStatus.issued,

@@ -6,9 +6,8 @@ from decimal import Decimal
 from aiohttp import web
 from sqlalchemy import select
 
-from app.db.enums import ChargeStatus, ChargeType, LeaseStatus
+from app.db.enums import ChargeType, LeaseStatus
 from app.db.models import Charge, Expense, Lease, Premises, Tenant
-from app.domain.allocation import charge_status
 from app.services import adjustment_service, billing_service, payment_service
 from app.web import context as ctx
 from app.web.finance import EXPENSES, claim_submission, form_error, today
@@ -304,11 +303,8 @@ async def save_correction(request):
         if new_amount != record.amount:
             await adjustment_service.correct_amount(
                 db, landlord_id=request[ctx.landlord], user_id=request[ctx.operator_id],
-                entity_type=kind, entity_id=record.id, new_amount=new_amount, reason=reason,
+                entity_type=kind, entity_id=record.id, new_amount=new_amount, reason=reason, today=today(),
             )
-            if kind == "charge" and record.status != ChargeStatus.draft:
-                record.status = charge_status(new_amount, record.paid_amount, record.due_date, today(),
-                                              already_sent=record.status == ChargeStatus.sent)
     except ValueError as exc:
         await db.rollback()
         return form_error(str(exc))

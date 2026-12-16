@@ -357,3 +357,24 @@ async def test_rollback_allocation_and_retry(session, lease, postgres_engine):
     assert await session.scalar(select(Payment.id)) is None
     assert await session.scalar(select(PaymentAllocation.id)) is None
     assert await payment_service.pay_period(session, lease.id, day, confirmed_by_id=None, today=day) == charge.amount
+
+
+async def test_shared_meter_does_not_duplicate_consumption(session, lease):
+    other = Lease(tenant_id=lease.tenant_id, premises_id=lease.premises_id, contract_no="shared",
+                  contract_date=date(2026, 4, 1), rent_amount=Decimal("1000"))
+    session.add(other)
+    day = date(2026, 4, 15)
+    assert await billing_service.sync_electricity_charges(session, lease.premises_id, day, day) == []
+    assert await session.scalar(select(MeterReading.consumption)) == 120
+    assert await session.scalar(select(Charge.id)) is None
+    assert await billing_service.create_rent_charge(session, lease, day)
+    assert await billing_service.create_rent_charge(session, other, day)
+
+
+async def test_no_new_rent_outside_lease(session, lease):
+    lease.start_date = date(2026, 6, 1)
+    lease.end_date = date(2026, 6, 30)
+    for day in (date(2026, 5, 1), date(2026, 7, 1)):
+        with pytest.raises(ValueError):
+            await billing_service.create_rent_charge(session, lease, day)
+    assert await session.scalar(select(Charge.id)) is None

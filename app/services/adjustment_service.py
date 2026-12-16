@@ -1,11 +1,16 @@
 """Сервис корректировок доходов/расходов за любой месяц с аудит-логом (ТЗ п.13)."""
 from __future__ import annotations
 
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
+from app.db.enums import ChargeStatus
+from app.domain.allocation import charge_status
 from app.db.models import Adjustment, Charge, Expense, Lease, Tenant
 from app.domain.money import money
 
@@ -50,6 +55,7 @@ async def correct_amount(
     entity_type: str,
     entity_id: int,
     new_amount: Decimal,
+    today: date | None = None,
     reason: str | None = None,
 ) -> Adjustment:
     """Меняет сумму начисления/расхода и пишет запись в аудит.
@@ -75,6 +81,10 @@ async def correct_amount(
 
     old_amount = getattr(obj, field)
     setattr(obj, field, new_amount)
+    if isinstance(obj, Charge) and obj.status != ChargeStatus.draft:
+        day = today or datetime.now(ZoneInfo(get_settings().timezone)).date()
+        obj.status = charge_status(new_amount, obj.paid_amount, obj.due_date, day,
+                                   already_sent=obj.status == ChargeStatus.sent)
 
     return await _log(
         session,

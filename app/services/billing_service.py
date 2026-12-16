@@ -1,6 +1,7 @@
 """Сервис начислений: создание charges по аренде, электричеству и пене."""
 from __future__ import annotations
 
+from calendar import monthrange
 from datetime import date
 from decimal import Decimal
 
@@ -13,6 +14,7 @@ from app.domain import billing
 from app.domain.allocation import charge_status
 from app.services import settings_service
 from app.services.finance_lock import lock_lease
+from app.utils.logger import logger
 
 
 async def _landlord_id_for_lease(session: AsyncSession, lease: Lease) -> int:
@@ -24,6 +26,12 @@ async def _landlord_id_for_lease(session: AsyncSession, lease: Lease) -> int:
 def period_start(day: date) -> date:
     """Нормализует дату к первому числу месяца (период = месяц)."""
     return date(day.year, day.month, 1)
+
+
+def covers_month(lease: Lease, period: date) -> bool:
+    start = lease.start_date or lease.contract_date
+    return (lease.status == LeaseStatus.active and period_start(start) <= period_start(period)
+            and (lease.end_date is None or lease.end_date >= period_start(period)))
 
 
 async def _existing_charge(
@@ -47,6 +55,8 @@ async def create_rent_charge(session: AsyncSession, lease: Lease, period: date) 
     if existing:
         return existing
 
+    if not covers_month(lease, period):
+        raise ValueError("Договор не действует в выбранном месяце.")
     due = billing.payment_due_date(period, lease.payment_day)
     charge = Charge(
         lease_id=lease.id,
@@ -78,6 +88,18 @@ async def electricity_total(session: AsyncSession, lease: Lease, period: date) -
         )
     ).all()
     if not rows:
+        return None
+    # A premises-level reading cannot be attributed in full to two contracts.
+    # Preserve the measurements and any existing bills for manual reconciliation.
+    last_day = period.replace(day=monthrange(period.year, period.month)[1])
+    other = await session.scalar(select(Lease.id).where(
+        Lease.premises_id == lease.premises_id, Lease.id != lease.id,
+        Lease.status == LeaseStatus.active,
+        func.coalesce(Lease.start_date, Lease.contract_date) <= last_day,
+        or_(Lease.end_date.is_(None), Lease.end_date >= period_start(period)),
+    ).limit(1))
+    if other is not None:
+        logger.warning("electricity_review premises_id=%s period=%s", lease.premises_id, period)
         return None
     total = Decimal("0")
     for coefficient, consumption in rows:
@@ -116,6 +138,8 @@ async def create_electricity_charge(session: AsyncSession, lease: Lease, period:
     if existing:
         return existing
 
+    if not covers_month(lease, period):
+        return None
     total = await electricity_total(session, lease, period)
     if total is None or total <= 0:
         return None
@@ -169,8 +193,9 @@ async def sync_electricity_charges(
 async def outstanding_principal(session: AsyncSession, lease_id: int, period: date) -> Decimal:
     """Неоплаченная сумма основного долга (аренда+электричество, без пени) за период."""
     period = period_start(period)
+    await session.flush()
     result = await session.execute(
-        select(Charge).where(
+        select(Charge).execution_options(populate_existing=True).where(
             Charge.lease_id == lease_id,
             Charge.period == period,
             Charge.type.in_([ChargeType.rent, ChargeType.electricity]),
@@ -195,6 +220,8 @@ async def upsert_penalty_charge(
         return None
     period = period_start(period)
     lease = await lock_lease(session, lease.id)
+    if not covers_month(lease, period):
+        return None
     base = await outstanding_principal(session, lease.id, period)
     if base <= 0:
         return None

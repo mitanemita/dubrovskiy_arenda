@@ -353,3 +353,19 @@ async def test_protect_meter_history(session, landlord):
         await directory_service.delete_premises(session, room.id)
     await session.refresh(row)
     assert row.curr_value == 20
+
+
+async def test_reject_cross_owner_lease(session, landlord):
+    other = Landlord(name="Other", type=OrgType.ip, inn="000000000000", tax_mode=TaxMode.ausn)
+    session.add(other)
+    await session.flush()
+    tenant = await directory_service.create_tenant(
+        session, landlord_id=landlord.id, name="Tenant", type=OrgType.ooo, inn="0000000000"
+    )
+    room = await directory_service.create_premises(session, landlord_id=other.id, label="Foreign")
+    await session.flush()
+    with pytest.raises(ValueError, match="одному арендодателю"):
+        await directory_service.create_lease(
+            session, tenant_id=tenant.id, premises_id=room.id, contract_no="test",
+            contract_date=date(2026, 1, 1), rent_amount=Decimal("1000")
+        )

@@ -291,6 +291,14 @@ async def end_expired_leases(session: AsyncSession, leases: list[Lease], today: 
     return len(expired)
 
 
+async def _check_owner(session: AsyncSession, tenant_id: int, premises_id: int) -> None:
+    match = select(Tenant.id).join(Premises, Premises.landlord_id == Tenant.landlord_id).where(
+        Tenant.id == tenant_id, Premises.id == premises_id
+    )
+    if await session.scalar(match) is None:
+        raise ValueError("Арендатор и помещение должны принадлежать одному арендодателю.")
+
+
 async def create_lease(
     session: AsyncSession,
     *,
@@ -313,6 +321,7 @@ async def create_lease(
         raise ValueError("Сумма аренды должна быть больше нуля.")
     if not 1 <= payment_day <= 31:
         raise ValueError("День оплаты должен быть в диапазоне 1..31.")
+    await _check_owner(session, tenant_id, premises_id)
     litera = normalize_litera(litera)
     lease = Lease(
         tenant_id=tenant_id,
@@ -382,9 +391,12 @@ async def update_lease(
     premises_id: int | None = None,
 ) -> Lease | None:
     """Правит договор. При смене помещения освобождает старое и занимает новое."""
-    lease = await session.get(Lease, lease_id)
+    await session.flush()
+    lease = await session.get(Lease, lease_id, with_for_update=True, populate_existing=True)
     if lease is None:
         return None
+    if premises_id is not None:
+        await _check_owner(session, lease.tenant_id, premises_id)
     if rent_amount is not None:
         if rent_amount <= 0:
             raise ValueError("Сумма аренды должна быть больше нуля.")
