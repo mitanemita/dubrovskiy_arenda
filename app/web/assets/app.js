@@ -77,6 +77,12 @@ document.addEventListener('input', event => {
     if (event.target.matches('[data-filter]')) applyFilter(event.target);
 });
 document.addEventListener('change', event => {
+    const input = event.target;
+    if (input.matches('form[data-month-picker][method="get"] input[type="month"][name="month"]')
+        && input.value && input.validity.valid) {
+        input.form.requestSubmit();
+        return;
+    }
     const region = event.target.closest('[data-inline-region]');
     if (region) refreshSelection(region);
 });
