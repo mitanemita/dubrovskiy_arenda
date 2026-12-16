@@ -340,6 +340,7 @@ async def create_lease(
     await session.flush()
     owner = await session.scalar(select(Tenant.landlord_id).where(Tenant.id == tenant_id))
     terms.record(session, owner, f"rent/{lease.id}", rent_amount, contract_date)
+    terms.record(session, owner, f"day/{lease.id}", payment_day, contract_date)
     premises = await session.get(Premises, premises_id, with_for_update={"key_share": True})
     if premises is not None:
         premises.is_occupied = True
@@ -399,6 +400,8 @@ async def update_lease(
     lease = await session.get(Lease, lease_id, with_for_update=True, populate_existing=True)
     if lease is None:
         return None
+    owner = await session.scalar(select(Tenant.landlord_id).where(Tenant.id == lease.tenant_id))
+    effective = max(terms.month(), lease.contract_date.replace(day=1))
     if premises_id is not None:
         await _check_owner(session, lease.tenant_id, premises_id)
     if rent_amount is not None:
@@ -406,18 +409,20 @@ async def update_lease(
         if not rent_amount:
             raise ValueError("Сумма аренды должна быть больше нуля.")
         if lease.rent_amount != rent_amount:
-            owner = await session.scalar(select(Tenant.landlord_id).where(Tenant.id == lease.tenant_id))
-            terms.record(session, owner, f"rent/{lease.id}", rent_amount)
+            terms.record(session, owner, f"rent/{lease.id}", rent_amount, effective)
             lease.rent_amount = rent_amount
     if payment_day is not None:
         if not 1 <= payment_day <= 31:
             raise ValueError("День оплаты должен быть в диапазоне 1..31.")
-        lease.payment_day = payment_day
+        if lease.payment_day != payment_day:
+            terms.record(session, owner, f"day/{lease.id}", payment_day, effective)
+            lease.payment_day = payment_day
     if premises_id is not None and premises_id != lease.premises_id:
         old = lease.premises_id
         lease.premises_id = premises_id
         await session.flush()
         for affected_id in sorted((old, premises_id)):
+            terms.record(session, owner, f"move/{affected_id}", lease.id)
             await _sync_occupancy(session, affected_id)
     return lease
 

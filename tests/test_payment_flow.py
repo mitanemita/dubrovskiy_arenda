@@ -438,3 +438,16 @@ async def test_orm_cannot_cascade_delete_lease(session, lease):
         await session.delete(lease)
         await session.flush()
     await session.rollback()
+
+
+async def test_historical_deadline_and_price(session, lease):
+    from app.services import terms
+    owner = (await session.get(Tenant, lease.tenant_id)).landlord_id
+    april, may = date(2026, 4, 1), date(2026, 5, 1)
+    for key, old, new in (("day", 4, 10), ("rent", 250, 300)):
+        terms.record(session, owner, f"{key}/{lease.id}", old, april)
+        terms.record(session, owner, f"{key}/{lease.id}", new, may)
+    first = await billing_service.create_rent_charge(session, lease, april)
+    second = await billing_service.create_rent_charge(session, lease, may)
+    assert (first.amount, first.due_date.day) == (250, 4)
+    assert (second.amount, second.due_date.day) == (300, 10)

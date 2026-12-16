@@ -9,7 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import ChargeStatus, ChargeType, LeaseStatus
-from app.db.models import Charge, Lease, Meter, MeterReading, Premises, Tenant
+from app.db.models import Charge, FinancialTerm, Lease, Meter, MeterReading, Premises, Tenant
 from app.domain import billing
 from app.domain.allocation import charge_status
 from app.services import settings_service, terms
@@ -58,7 +58,7 @@ async def create_rent_charge(session: AsyncSession, lease: Lease, period: date) 
 
     if not covers_month(lease, period):
         raise ValueError("Договор не действует в выбранном месяце.")
-    due = billing.payment_due_date(period, lease.payment_day)
+    due = billing.payment_due_date(period, await terms.payment_day(session, lease, period))
     charge = Charge(
         lease_id=lease.id,
         type=ChargeType.rent,
@@ -90,6 +90,10 @@ async def electricity_total(session: AsyncSession, lease: Lease, period: date) -
         return None
     # A premises-level reading cannot be attributed in full to two contracts.
     # Preserve the measurements and any existing bills for manual reconciliation.
+    if await session.scalar(select(FinancialTerm.id).where(
+        FinancialTerm.landlord_id == landlord_id, FinancialTerm.key == f"move/{lease.premises_id}",
+        FinancialTerm.effective >= period_start(period)).limit(1)):
+        raise terms.ReviewRequired("Менялась привязка договора к помещению. Сверьте показания вручную.")
     last_day = period.replace(day=monthrange(period.year, period.month)[1])
     other = await session.scalar(select(Lease.id).where(
         Lease.premises_id == lease.premises_id, Lease.id != lease.id,
@@ -155,7 +159,7 @@ async def create_electricity_charge(session: AsyncSession, lease: Lease, period:
         type=ChargeType.electricity,
         period=period,
         amount=total,
-        due_date=billing.payment_due_date(period, lease.payment_day),
+        due_date=billing.payment_due_date(period, await terms.payment_day(session, lease, period)),
         status=ChargeStatus.draft,
         description=f"Электроэнергия за {period.strftime('%m.%Y')}",
     )

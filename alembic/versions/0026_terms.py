@@ -62,6 +62,8 @@ def upgrade():
             SELECT landlord_id, key, value FROM settings
             UNION ALL SELECT t.landlord_id, 'rent/' || l.id, l.rent_amount::text
                 FROM leases l JOIN tenants t ON t.id=l.tenant_id
+            UNION ALL SELECT t.landlord_id, 'day/' || l.id, l.payment_day::text
+                FROM leases l JOIN tenants t ON t.id=l.tenant_id
             UNION ALL SELECT p.landlord_id, 'meter/' || m.id, coalesce(m.coefficient::text, 'default')
                 FROM meters m JOIN premises p ON p.id=m.premises_id
         ) snapshot

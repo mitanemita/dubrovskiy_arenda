@@ -100,3 +100,10 @@ async def rate_changed(db, owner, period, today, rate):
         .order_by(FinancialTerm.id)
     )
     return any(Decimal(value) != rate for value in dict(rows.all()).values())
+
+
+async def payment_day(db, lease, period):
+    from app.db.models import Tenant
+
+    owner = await db.scalar(select(Tenant.landlord_id).where(Tenant.id == lease.tenant_id))
+    return int(await lookup(db, owner, f"day/{lease.id}", period, original=lease.payment_day))
