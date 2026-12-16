@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - web-cabinet
+      - "audit/**"
   pull_request:
 
 permissions:
@@ -37,3 +38,27 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest -q
+      - run: python -m pip check
+      - run: python -m pip install ruff==0.17.7
+      - run: ruff check app alembic tests --select F
+      - run: bash -n deploy.sh
+      - name: Check clean database and model parity
+        run: |
+          export DATABASE_URL="$TEST_DATABASE_URL"
+          alembic upgrade head
+          alembic check
+          python -m app.scripts.bootstrap
+          python -m app.scripts.healthcheck
+      - name: Verify container build and unprivileged runtime
+        run: |
+          docker build -t arenda-ci .
+          docker run --rm arenda-ci python -c "import os, app.bot.runner; assert os.geteuid() != 0"
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pip-audit
+      - run: pip-audit -r requirements.txt
