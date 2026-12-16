@@ -271,7 +271,7 @@ class MeterReading(TimestampMixin, Base):
     __table_args__ = (UniqueConstraint("meter_id", "period", name="uq_reading_meter_period"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    meter_id: Mapped[int] = mapped_column(ForeignKey("meters.id", ondelete="CASCADE"), nullable=False)
+    meter_id: Mapped[int] = mapped_column(ForeignKey("meters.id", ondelete="RESTRICT"), nullable=False)
     period: Mapped[date] = mapped_column(Date, nullable=False)  # месяц (1-е число)
     prev_value: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     curr_value: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
@@ -294,7 +294,7 @@ class Charge(TimestampMixin, Base):
     __tablename__ = "charges"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    lease_id: Mapped[int] = mapped_column(ForeignKey("leases.id", ondelete="CASCADE"), nullable=False)
+    lease_id: Mapped[int] = mapped_column(ForeignKey("leases.id", ondelete="RESTRICT"), nullable=False)
     type: Mapped[enums.ChargeType] = mapped_column(_enum(enums.ChargeType, "charge_type"), nullable=False)
     period: Mapped[date] = mapped_column(Date, nullable=False)  # месяц начисления
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
@@ -317,7 +317,7 @@ class Payment(TimestampMixin, Base):
     __tablename__ = "payments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    lease_id: Mapped[int] = mapped_column(ForeignKey("leases.id", ondelete="CASCADE"), nullable=False)
+    lease_id: Mapped[int] = mapped_column(ForeignKey("leases.id", ondelete="RESTRICT"), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     period: Mapped[date | None] = mapped_column(Date)
     payment_date: Mapped[date | None] = mapped_column(Date)
@@ -343,7 +343,7 @@ class StandaloneReceipt(TimestampMixin, Base):
     __tablename__ = "standalone_receipts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="RESTRICT"), nullable=False)
     period: Mapped[date] = mapped_column(Date, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     payment_date: Mapped[date] = mapped_column(Date, nullable=False)
@@ -359,7 +359,7 @@ class FinanceSubmission(Base):
     external_digest: Mapped[str | None] = mapped_column(String(64))
 
     token: Mapped[str] = mapped_column(String(32), primary_key=True)
-    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="RESTRICT"), nullable=False)
 
 
 class PaymentAllocation(Base):
@@ -369,8 +369,8 @@ class PaymentAllocation(Base):
     __table_args__ = (UniqueConstraint("payment_id", "charge_id", name="uq_alloc_payment_charge"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    payment_id: Mapped[int] = mapped_column(ForeignKey("payments.id", ondelete="CASCADE"), nullable=False)
-    charge_id: Mapped[int] = mapped_column(ForeignKey("charges.id", ondelete="CASCADE"), nullable=False)
+    payment_id: Mapped[int] = mapped_column(ForeignKey("payments.id", ondelete="RESTRICT"), nullable=False)
+    charge_id: Mapped[int] = mapped_column(ForeignKey("charges.id", ondelete="RESTRICT"), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
     payment: Mapped[Payment] = relationship(back_populates="allocations")
@@ -386,7 +386,7 @@ class Expense(TimestampMixin, Base):
     __tablename__ = "expenses"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="RESTRICT"), nullable=False)
     category: Mapped[enums.ExpenseCategory] = mapped_column(
         _enum(enums.ExpenseCategory, "expense_category"), nullable=False
     )
@@ -491,7 +491,7 @@ class Adjustment(Base):
     __tablename__ = "adjustments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="RESTRICT"), nullable=False)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     entity_type: Mapped[str] = mapped_column(String(32), nullable=False)  # charge/payment/expense/...
     entity_id: Mapped[int] = mapped_column(Integer, nullable=False)

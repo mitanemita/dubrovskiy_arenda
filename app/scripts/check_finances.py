@@ -43,11 +43,12 @@ CHECKS = {
         SELECT a.id FROM adjustments a LEFT JOIN expenses e ON a.entity_type='expense' AND a.entity_id=e.id
         LEFT JOIN charges c ON a.entity_type='charge' AND a.entity_id=c.id
         LEFT JOIN leases l ON l.id=c.lease_id LEFT JOIN tenants t ON t.id=l.tenant_id
-        WHERE e.landlord_id<>a.landlord_id OR t.landlord_id<>a.landlord_id""",
+        WHERE (a.entity_type='expense' AND e.landlord_id IS DISTINCT FROM a.landlord_id)
+        OR (a.entity_type='charge' AND t.landlord_id IS DISTINCT FROM a.landlord_id)""",
     "shared_meter_periods": """
         SELECT DISTINCT m.premises_id, r.period
         FROM meters m JOIN meter_readings r ON r.meter_id=m.id
-        JOIN leases l ON l.premises_id=m.premises_id AND l.status='active'
+        JOIN leases l ON l.premises_id=m.premises_id AND (l.status='active' OR l.end_date IS NOT NULL)
           AND coalesce(l.start_date,l.contract_date)<r.period+interval '1 month'
           AND (l.end_date IS NULL OR l.end_date>=r.period)
         GROUP BY m.premises_id,r.period HAVING count(DISTINCT l.id)>1""",
