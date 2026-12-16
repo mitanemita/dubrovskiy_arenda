@@ -516,3 +516,11 @@ Charge.__table__.append_constraint(CheckConstraint("amount >= 0 AND amount < 'Na
 Payment.__table__.append_constraint(CheckConstraint("amount > 0 AND amount < 'NaN'", name="ck_payments_money"))
 
 PaymentAllocation.__table__.append_constraint(CheckConstraint("amount > 0 AND amount < 'NaN'", name="ck_payment_allocations_money"))
+
+
+class WebSession(Base):
+    __tablename__ = "web_sessions"
+
+    employee_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

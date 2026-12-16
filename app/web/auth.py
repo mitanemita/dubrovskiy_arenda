@@ -1,6 +1,14 @@
 """Браузерные сеансы и одноразовые подтверждения операций."""
+from collections import deque
+from datetime import timedelta
+from hashlib import sha256
 from secrets import token_urlsafe
 from time import monotonic
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
+
+from app.db.models import WebSession
 
 COOKIE = "arenda_session"
 SESSION_TTL = 12 * 60 * 60
@@ -11,34 +19,51 @@ class CapacityExceeded(Exception):
     pass
 
 
-class Auth:
+class LoginLimit:
+    """Bounded sliding window. Never trust client-supplied forwarding headers."""
+
     def __init__(self):
-        self.sessions: dict[str, tuple[int, float]] = {}
+        self.attempts = deque()
 
-    def ensure_capacity(self, employee_id: int) -> None:
+    def allow(self, peer):
         now = monotonic()
-        active_others = sum(owner != employee_id and expires > now for owner, expires in self.sessions.values())
-        if active_others >= 512:
-            raise CapacityExceeded("Слишком много активных сеансов.")
+        while self.attempts and self.attempts[0][0] <= now - 60:
+            self.attempts.popleft()
+        if len(self.attempts) >= 300 or sum(ip == peer for _, ip in self.attempts) >= 30:
+            return False
+        self.attempts.append((now, peer))
+        return True
 
-    def open_session(self, employee_id: int) -> str:
-        self.ensure_capacity(employee_id)
-        now = monotonic()
-        self.sessions = {key: value for key, value in self.sessions.items()
-                         if value[1] > now and value[0] != employee_id}
-        session = token_urlsafe(32)
-        self.sessions[session] = (employee_id, now + SESSION_TTL)
-        return session
 
-    def close_session(self, token: str) -> None:
-        self.sessions.pop(token, None)
+def _digest(token: str) -> str:
+    return sha256(token.encode()).hexdigest()
 
-    def revoke(self, employee_id: int) -> None:
-        self.sessions = {key: value for key, value in self.sessions.items() if value[0] != employee_id}
 
-    def user(self, token: str) -> int | None:
-        session = self.sessions.get(token)
-        return session[0] if session and session[1] > monotonic() else None
+class Auth:
+    async def open_session(self, db, employee_id: int) -> str:
+        token = token_urlsafe(32)
+        stmt = insert(WebSession).values(
+            employee_id=employee_id, digest=_digest(token),
+            expires_at=func.now() + timedelta(seconds=SESSION_TTL),
+        )
+        await db.execute(stmt.on_conflict_do_update(
+            index_elements=[WebSession.employee_id],
+            set_={"digest": stmt.excluded.digest, "expires_at": stmt.excluded.expires_at},
+        ))
+        return token
+
+    async def close_session(self, db, token: str) -> None:
+        await db.execute(delete(WebSession).where(WebSession.digest == _digest(token)))
+
+    async def revoke(self, db, employee_id: int) -> None:
+        await db.execute(delete(WebSession).where(WebSession.employee_id == employee_id))
+
+    async def user(self, db, token: str) -> int | None:
+        if len(token) != 43:
+            return None
+        return await db.scalar(select(WebSession.employee_id).where(
+            WebSession.digest == _digest(token), WebSession.expires_at > func.now()
+        ))
 
 
 class Submissions:

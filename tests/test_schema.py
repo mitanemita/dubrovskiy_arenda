@@ -5,7 +5,7 @@ from app.db import models
 
 EXPECTED_TABLES = {
     "landlords", "users", "premises", "property_sites", "map_spaces", "map_literas", "tenants", "leases",
-    "web_access_keys", "meters", "meter_readings", "charges", "payments", "payment_allocations",
+    "web_sessions", "web_access_keys", "meters", "meter_readings", "charges", "payments", "payment_allocations",
     "expenses", "standalone_receipts", "finance_submissions", "settings", "documents", "notifications", "adjustments", "tasks",
 }
 

@@ -18,16 +18,16 @@ class Settings(BaseSettings):
     )
 
     # --- Telegram ---
-    bot_token: str = Field(default="", alias="BOT_TOKEN")
+    bot_token: str = Field(repr=False, default="", alias="BOT_TOKEN")
     admin_ids_raw: str = Field(default="", alias="ADMIN_IDS")
 
     # --- PostgreSQL ---
     # Можно задать целиком DATABASE_URL, иначе собирается из частей ниже.
-    database_url: str = Field(default="", alias="DATABASE_URL")
+    database_url: str = Field(repr=False, default="", alias="DATABASE_URL")
     db_host: str = Field(default="localhost", alias="DB_HOST")
     db_port: int = Field(default=5432, alias="DB_PORT")
     db_user: str = Field(default="postgres", alias="DB_USER")
-    db_password: str = Field(default="", alias="DB_PASSWORD")
+    db_password: str = Field(repr=False, default="", alias="DB_PASSWORD")
     db_name: str = Field(default="arenda", alias="DB_NAME")
 
     # --- Карта базы по ссылке (открывается прямо в Telegram) ---
@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     karta_link_days: int = Field(default=30, alias="KARTA_LINK_DAYS")
 
     # --- Приложение ---
+    environment: str = Field(default="production", alias="APP_ENV")
+    allow_test_reset: bool = Field(default=False, alias="ALLOW_TEST_RESET")
     timezone: str = Field(default="Europe/Moscow", alias="TZ")
 
     @computed_field  # type: ignore[prop-decorator]
@@ -48,16 +50,14 @@ class Settings(BaseSettings):
         """Список Telegram ID администраторов из строки '123,456'."""
         return [int(x) for x in self.admin_ids_raw.replace(" ", "").split(",") if x.isdigit()]
 
-    @computed_field  # type: ignore[prop-decorator]
     @property
     def sqlalchemy_dsn(self) -> str:
         """DSN для asyncpg-движка SQLAlchemy."""
         if self.database_url:
             return self.database_url
-        return (
-            f"postgresql+asyncpg://{self.db_user}:{self.db_password}"
-            f"@{self.db_host}:{self.db_port}/{self.db_name}"
-        )
+        from sqlalchemy.engine import URL
+        return URL.create("postgresql+asyncpg", username=self.db_user, password=self.db_password,
+                          host=self.db_host, port=self.db_port, database=self.db_name).render_as_string(hide_password=False)
 
 
 @lru_cache

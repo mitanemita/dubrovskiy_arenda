@@ -1,34 +1,50 @@
-import unittest
-from unittest.mock import patch
+from datetime import UTC, datetime
 
-from app.web.auth import Auth, SESSION_TTL, Submissions
+from app.db.models import WebSession
+from app.web.auth import Auth, LoginLimit, Submissions
 
 
-class WebSessionTest(unittest.TestCase):
-    def test_expired_session_is_rejected(self):
-        auth = Auth()
-        with patch("app.web.auth.monotonic", return_value=100):
-            session = auth.open_session(123)
-        with patch("app.web.auth.monotonic", return_value=100 + SESSION_TTL):
-            self.assertIsNone(auth.user(session))
+async def test_expired_session_is_rejected(session):
+    auth = Auth()
+    token = await auth.open_session(session, 123)
+    row = await session.get(WebSession, 123)
+    assert row.digest != token
+    row.expires_at = datetime(2000, 1, 1, tzinfo=UTC)
+    await session.flush()
+    assert await auth.user(session, token) is None
 
-    def test_rotation_revokes_only_the_account_sessions(self):
-        auth = Auth()
-        session = auth.open_session(123)
-        other = auth.open_session(456)
-        auth.revoke(123)
-        self.assertIsNone(auth.user(session))
-        self.assertEqual(auth.user(other), 456)
 
-    def test_logout_revokes_the_current_session(self):
-        auth = Auth()
-        session = auth.open_session(123)
-        auth.close_session(session)
-        self.assertIsNone(auth.user(session))
+async def test_rotation_revokes_only_the_account_sessions(session):
+    auth = Auth()
+    token = await auth.open_session(session, 123)
+    other = await auth.open_session(session, 456)
+    await session.commit()
+    assert await Auth().user(session, token) == 123
+    await auth.revoke(session, 123)
+    assert await auth.user(session, token) is None
+    assert await auth.user(session, other) == 456
 
-    def test_only_same_session_can_consume_confirmation_once(self):
-        submissions = Submissions()
-        key = submissions.begin("owner")
-        self.assertFalse(submissions.take("other", key))
-        self.assertTrue(submissions.take("owner", key))
-        self.assertFalse(submissions.take("owner", key))
+
+async def test_logout_revokes_the_current_session(session):
+    auth = Auth()
+    token = await auth.open_session(session, 123)
+    await auth.close_session(session, token)
+    assert await auth.user(session, token) is None
+
+
+def test_only_same_session_can_consume_confirmation_once():
+    submissions = Submissions()
+    key = submissions.begin("owner")
+    assert not submissions.take("other", key)
+    assert submissions.take("owner", key)
+    assert not submissions.take("owner", key)
+
+
+def test_login_window(monkeypatch):
+    limit = LoginLimit()
+    monkeypatch.setattr("app.web.auth.monotonic", lambda: 10)
+    assert all(limit.allow("a") for _ in range(30))
+    assert not limit.allow("a")
+    assert limit.allow("b")
+    monkeypatch.setattr("app.web.auth.monotonic", lambda: 70)
+    assert limit.allow("a")

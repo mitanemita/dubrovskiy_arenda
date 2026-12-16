@@ -44,7 +44,7 @@ def verify_token(token: str, *, now: float | None = None) -> int | None:
     """landlord_id, если подпись верна и срок не истёк; иначе None."""
     key = _key()
     parts = token.split(".")
-    if key is None or len(parts) != 3 or not all(p.isdigit() for p in parts[:2]):
+    if key is None or not token.isascii() or len(token) > 80 or len(parts) != 3 or not all(p.isdigit() for p in parts[:2]):
         return None
     payload = f"{parts[0]}.{parts[1]}"
     if not hmac.compare_digest(parts[2], _sig(key, payload)):

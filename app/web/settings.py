@@ -21,8 +21,8 @@ EDITABLE = {
 }
 
 
-def reset_form(request):
-    if not request["is_admin"]:
+async def reset_form(request):
+    if not request["is_admin"] or not await reset_service.reset_allowed(request["db"]):
         return ""
     return f"""<details class="panel"><summary>Сброс тестовых данных</summary>
 <p>Будут удалены отметки оплат, свободные поступления и начисленная пеня за выбранный период.
@@ -50,7 +50,7 @@ async def index(request):
 <option value="0" {'' if enabled else 'selected'}>Выключено</option>
 <option value="1" {'selected' if enabled else ''}>Включено</option></select></label>
 <p>Если включить пеню, следующий ежедневный расчёт учтёт просрочку за прошлые периоды.</p>
-<button>Сохранить настройки</button></form></section>{reset_form(request)}</div>""", signed_in=True)
+<button>Сохранить настройки</button></form></section>{await reset_form(request)}</div>""", signed_in=True)
 
 
 async def save(request):
@@ -74,7 +74,7 @@ async def save(request):
 
 
 async def reset(request):
-    if not request["is_admin"]:
+    if not request["is_admin"] or not await reset_service.reset_allowed(request["db"]):
         raise web.HTTPForbidden()
     data = await request.post()
     try:

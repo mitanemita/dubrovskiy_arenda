@@ -134,13 +134,13 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         await session.commit()
         second = await client.post("/app/login", headers=headers, data={"access_key": second_key}, allow_redirects=False)
         second_credential = second.cookies[COOKIE].value
-        assert auth.user(credential) == 123 and auth.user(second_credential) == 456
+        assert await auth.user(session, credential) == 123 and await auth.user(session, second_credential) == 456
 
         new_key = await issue_key(session, 123)
         await session.commit()
-        assert auth.user(credential) == 123
+        assert await auth.user(session, credential) == 123
         again = await client.post("/app/login", headers=headers, data={"access_key": new_key}, allow_redirects=False)
-        assert auth.user(credential) is None and auth.user(second_credential) == 456
+        assert await auth.user(session, credential) is None and await auth.user(session, second_credential) == 456
         credential = again.cookies[COOKIE].value
         headers["Cookie"] = f"{COOKIE}={credential}"
         for route in ["/app/directory", "/app/directory/premises/new", "/app/settings", "/app/finance"]:
@@ -333,7 +333,7 @@ async def test_lease_term_and_dashboard_warning(web_session, monkeypatch):
     auth = Auth()
     server.mount(app, auth, "http://localhost", is_allowed=allow, landlord_id=landlord_id,
                  operator_id=operator_id, is_admin=operator_id)
-    headers = {"Origin": "http://localhost", "Cookie": f"{COOKIE}={auth.open_session(123)}"}
+    headers = {"Origin": "http://localhost", "Cookie": f"{COOKIE}={await auth.open_session(db, 123)}"}
     fields = {"premises_id": str(room.id), "rent_amount": "1000", "payment_day": "5"}
     new_url = "/app/directory/leases/new"
 
@@ -996,3 +996,11 @@ async def test_finance_form_can_retry_after_failed_commit(operator_cabinet, monk
     assert (await client.post(path, data=data, allow_redirects=False)).status == 422
     amounts = (await session.scalars(select(Expense.amount).where(Expense.landlord_id == owner_id))).all()
     assert amounts == [Decimal("25")]
+
+
+async def test_production_blocks_even_admin_reset(operator_cabinet, monkeypatch):
+    from app.config import get_settings
+    client, db, owner, _ = operator_cabinet
+    monkeypatch.setattr(get_settings(), "environment", "production")
+    assert "/app/settings/reset" not in await (await client.get("/app/settings")).text()
+    assert (await client.post("/app/settings/reset", data={"confirmation": "СБРОС", "scope": "all"})).status == 403

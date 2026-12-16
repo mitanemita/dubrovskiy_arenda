@@ -15,7 +15,7 @@ from app.karta.karta import STATUS_BADGE
 from app.db.enums import LeaseStatus
 from app.services import directory_service, expense_service, karta_service, report_service, task_service
 from app.web import directory as directory_forms, finance as finance_forms, payments, settings, tasks
-from app.web.auth import Auth, CapacityExceeded, COOKIE, Submissions, SESSION_TTL
+from app.web.auth import Auth, CapacityExceeded, COOKIE, LoginLimit, Submissions, SESSION_TTL
 from app.web.keys import consume_key, digest_key, key_owner
 from app.web.pages import alphabetical, e, login, page
 
@@ -335,6 +335,7 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
     secure = url.scheme == "https"
     submissions = Submissions()
     login_lock = asyncio.Lock()
+    limiter = LoginLimit()
 
     @web.middleware
     async def cabinet(request, handler):
@@ -350,7 +351,10 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
                 response = await handler(request)
             else:
                 token = request.cookies.get(COOKIE, "")
-                employee_id = auth.user(token)
+                if not token:
+                    raise web.HTTPSeeOther("/app/login")
+                async with async_session_factory() as lookup:
+                    employee_id = await auth.user(lookup, token)
                 if employee_id is None or not await is_allowed(employee_id):
                     raise web.HTTPSeeOther("/app/login")
                 async with async_session_factory() as db:
@@ -370,6 +374,9 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
             response = page("Вход в кабинет", f'<p role="alert">{e(exc)}</p>', status=429)
         except web.HTTPException as exc:
             response = exc
+        response.headers["Content-Security-Policy"] = "object-src 'none'; base-uri 'none'; form-action 'self'"
+        if secure:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Robots-Tag"] = "noindex"
@@ -379,6 +386,8 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         return response
 
     async def login_start(request):
+        if not limiter.allow(request.remote):
+            raise web.HTTPTooManyRequests(headers={"Retry-After": "60"})
         data = await request.post()
         digest = digest_key(str(data.get("access_key", "")).strip())
         employee_id = None
@@ -388,13 +397,12 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         if employee_id is None or not await is_allowed(employee_id):
             return login("Ключ не подходит. Проверьте его или получите новый.", key_url=key_url)
         async with login_lock:
-            auth.ensure_capacity(employee_id)
             async with async_session_factory() as db:
                 messages = await consume_key(db, employee_id, digest)
                 if messages is None:
                     return login("Ключ уже использован или заменён. Получите новый через /webkey.", key_url=key_url)
+                session = await auth.open_session(db, employee_id)
                 await db.commit()
-            session = auth.open_session(employee_id)
         if cleanup_key_messages and messages.chat_id is not None:
             await cleanup_key_messages(messages.chat_id, messages.command_message_id, messages.key_message_id)
         response = web.HTTPSeeOther("/app/")
@@ -403,7 +411,8 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         return response
 
     async def logout(request):
-        auth.close_session(request.cookies.get(COOKIE, ""))
+        await auth.close_session(request["db"], request.cookies.get(COOKIE, ""))
+        await request["db"].commit()
         response = web.HTTPSeeOther("/app/login")
         response.del_cookie(COOKIE, path="/app/")
         return response
