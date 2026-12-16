@@ -44,7 +44,7 @@ def expense_form(request, period):
 <label>Комментарий<input name="description" maxlength="500"></label><button>Добавить расход</button></form>"""
 
 
-def reading_form(period, meters):
+def reading_form(request, period, meters):
     options = "".join(
         f'<option value="{meter.id}">{e(label)} · {e(meter.label or meter.serial_no or "Счётчик")}</option>'
         for meter, label in sorted(meters, key=lambda row: (alphabetical(row[1]), alphabetical(row[0].label or row[0].serial_no)))
@@ -52,6 +52,7 @@ def reading_form(period, meters):
     if not options:
         return '<p>Добавьте счётчик, чтобы вносить показания.</p>'
     return f"""<form method="post" action="/app/finance/reading">
+<input type="hidden" name="submission" value="{request[ctx.new_submission]('/app/finance/reading')}">
 <div class="grid"><label>Счётчик<select name="meter">{options}</select></label>
 <label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
 <label>Текущее показание, кВт·ч<input name="amount" inputmode="decimal" required></label></div>
@@ -123,6 +124,7 @@ async def save_reading(request):
         if meter is None:
             raise ValueError("Счётчик не найден.")
         user_id = request[ctx.operator_id]
+        await claim_submission(request, data)
         await reading_service.upsert_reading(db, meter, period=period, curr_value=amount, created_by_id=user_id)
         await db.flush()
         next_period = await reading_service.next_reading_period(db, meter.id, period)
@@ -139,7 +141,7 @@ async def save_reading(request):
 async def forms(request, period):
     meters = await directory_service.list_meters(request[ctx.db], request[ctx.landlord])
     return f"""<details class="panel"><summary>Добавить расход</summary>{expense_form(request, period)}</details>
-<details class="panel"><summary>Внести показания</summary>{reading_form(period, meters)}</details>
+<details class="panel"><summary>Внести показания</summary>{reading_form(request, period, meters)}</details>
 <details class="panel"><summary>Поступление без договора</summary>{receipt_form(request, period)}</details>"""
 
 

@@ -1004,3 +1004,11 @@ async def test_production_blocks_even_admin_reset(operator_cabinet, monkeypatch)
     monkeypatch.setattr(get_settings(), "environment", "production")
     assert "/app/settings/reset" not in await (await client.get("/app/settings")).text()
     assert (await client.post("/app/settings/reset", data={"confirmation": "СБРОС", "scope": "all"})).status == 403
+
+
+async def test_login_http_limit(operator_cabinet):
+    client, _, _, _ = operator_cabinet
+    for _ in range(29):
+        assert (await client.post("/app/login", data={"access_key": "invalid"})).status == 200
+    limited = await client.post("/app/login", headers={"X-Forwarded-For": "192.0.2.1"})
+    assert limited.status == 429 and limited.headers["Retry-After"] == "60"

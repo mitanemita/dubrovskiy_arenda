@@ -9,7 +9,7 @@ from app.db.models import Landlord
 from app.db.seed_defaults import DEFAULT_SETTINGS
 from app.services import reset_service, settings_service
 from app.web import context as ctx
-from app.web.finance import form_error, today
+from app.web.finance import claim_submission, form_error, today
 from app.web.pages import e, page
 from app.web.payments import selected_month
 
@@ -29,7 +29,7 @@ async def reset_form(request):
 <p>Будут удалены отметки оплат, свободные поступления и начисленная пеня за выбранный период.
 Начисления аренды и электричества сохранятся. Действие необратимо.</p>
 <form method="post" action="/app/settings/reset">
-<input type="hidden" name="submission" value="{request[ctx.new_submission]()}">
+<input type="hidden" name="submission" value="{request[ctx.new_submission]('/app/settings/reset')}">
 <label>Период<select name="scope"><option value="month">За указанный месяц</option><option value="all">За всё время</option></select></label>
 <label>Месяц<input type="month" name="month" value="{today():%Y-%m}"></label>
 <label>Введите СБРОС<input name="confirmation" required autocomplete="off"></label>
@@ -82,8 +82,7 @@ async def reset(request):
         if data.get("confirmation") != "СБРОС" or data.get("scope") not in {"month", "all"}:
             raise ValueError("Подтвердите период и введите СБРОС.")
         period = selected_month(data.get("month")) if data["scope"] == "month" else None
-        if not request[ctx.take_submission](str(data.get("submission", ""))):
-            raise ValueError("Подтверждение устарело. Откройте настройки заново.")
+        await claim_submission(request, data)
     except ValueError as exc:
         return form_error(str(exc))
     db = request[ctx.db]

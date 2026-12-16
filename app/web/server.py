@@ -28,7 +28,6 @@ from app.web.auth import (
     COOKIE,
     SESSION_TTL,
     Auth,
-    CapacityExceeded,
     LoginLimit,
     Submissions,
 )
@@ -349,7 +348,7 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
     url = urlsplit(public_url)
     origin = f"{url.scheme}://{url.netloc}"
     secure = url.scheme == "https"
-    submissions = Submissions()
+    submissions = Submissions(get_settings().bot_token)
     login_lock = asyncio.Lock()
     limiter = LoginLimit()
 
@@ -380,14 +379,11 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
                     request[ctx.db], request[ctx.landlord] = db, landlord
                     request[ctx.new_submission] = lambda purpose="": submissions.begin(token, purpose)
                     request[ctx.valid_submission] = lambda key: submissions.valid(token, key, request.path)
-                    request[ctx.take_submission] = lambda key: submissions.take(token, key)
                     if request.path.startswith("/app/settings"):
                         request[ctx.is_admin] = await is_admin(db, employee_id)
                     if request.method == "POST":
                         request[ctx.operator_id] = await operator_id(db, employee_id)
                     response = await handler(request)
-        except CapacityExceeded as exc:
-            response = page("Вход в кабинет", f'<p role="alert">{e(exc)}</p>', status=429)
         except web.HTTPException as exc:
             response = exc
         response.headers["Content-Security-Policy"] = "object-src 'none'; base-uri 'none'; form-action 'self'"

@@ -1,9 +1,12 @@
 """Браузерные сеансы и одноразовые подтверждения операций."""
+import hmac
+import re
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from collections import deque
 from datetime import timedelta
 from hashlib import sha256
-from secrets import token_urlsafe
-from time import monotonic
+from secrets import token_bytes, token_urlsafe
+from time import monotonic, time
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -13,10 +16,6 @@ from app.db.models import WebSession
 COOKIE = "arenda_session"
 SESSION_TTL = 12 * 60 * 60
 SUBMISSION_TTL = 300
-
-
-class CapacityExceeded(Exception):
-    pass
 
 
 class LoginLimit:
@@ -67,26 +66,25 @@ class Auth:
 
 
 class Submissions:
-    """Подтверждения форм, привязанные к сеансу и при необходимости к маршруту."""
+    """Signed form nonce. The database consumes it with the financial entry."""
 
-    def __init__(self):
-        self.items: dict[str, tuple[str, float, str]] = {}
+    def __init__(self, secret: str):
+        self.key = sha256(b"arenda-form-v1:" + secret.encode()).digest() if secret else token_bytes(32)
 
-    def begin(self, session: str, purpose: str = "") -> str:
-        now = monotonic()
-        self.items = {key: value for key, value in self.items.items() if value[1] > now}
-        if len(self.items) >= 4096:
-            raise CapacityExceeded("Обновите страницу через несколько минут.")
-        key = token_urlsafe(24)
-        self.items[key] = (session, now + SUBMISSION_TTL, purpose)
-        return key
+    def _sign(self, session: str, purpose: str, payload: bytes) -> bytes:
+        message = session.encode() + b"\0" + purpose.encode() + b"\0" + payload
+        return hmac.digest(self.key, message, "sha256")[:12]
 
-    def valid(self, session: str, key: str, purpose: str = "") -> bool:
-        stored = self.items.get(key)
-        return bool(stored and stored[0] == session and stored[1] > monotonic() and stored[2] == purpose)
+    def begin(self, session: str, purpose: str) -> str:
+        # 24 bytes encode to exactly 32 URL-safe characters (finance_submissions.token).
+        payload = int(time()).to_bytes(4, "big") + token_bytes(8)
+        return urlsafe_b64encode(payload + self._sign(session, purpose, payload)).decode()
 
-    def take(self, session: str, key: str) -> bool:
-        if not self.valid(session, key):
+    def valid(self, session: str, key: str, purpose: str) -> bool:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{32}", key):
             return False
-        del self.items[key]
-        return True
+        raw = urlsafe_b64decode(key)
+        age = int(time()) - int.from_bytes(raw[:4], "big")
+        return 0 <= age < SUBMISSION_TTL and hmac.compare_digest(
+            raw[12:], self._sign(session, purpose, raw[:12])
+        )

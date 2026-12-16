@@ -32,12 +32,29 @@ async def test_logout_revokes_the_current_session(session):
     assert await auth.user(session, token) is None
 
 
-def test_only_same_session_can_consume_confirmation_once():
-    submissions = Submissions()
-    key = submissions.begin("owner")
-    assert not submissions.take("other", key)
-    assert submissions.take("owner", key)
-    assert not submissions.take("owner", key)
+async def test_only_same_session_can_consume_confirmation_once(session, monkeypatch):
+    import pytest
+    from app.db.models import Landlord
+    from app.db.enums import OrgType
+    from app.web import context as ctx
+    from app.web.finance import claim_submission
+
+    owner = Landlord(name="Test", type=OrgType.ooo, inn="0000000000")
+    session.add(owner)
+    await session.flush()
+    monkeypatch.setattr("app.web.auth.time", lambda: 100)
+    key = Submissions("test").begin("owner", "/pay")
+    restarted = Submissions("test")
+    assert not restarted.valid("other", key, "/pay")
+    assert not restarted.valid("owner", key, "/expense")
+    request = {ctx.db: session, ctx.landlord: owner.id,
+               ctx.valid_submission: lambda token: restarted.valid("owner", token, "/pay")}
+    await claim_submission(request, {"submission": key})
+    await session.commit()
+    with pytest.raises(ValueError, match="уже отправлена"):
+        await claim_submission(request, {"submission": key})
+    monkeypatch.setattr("app.web.auth.time", lambda: 400)
+    assert not restarted.valid("owner", key, "/pay")
 
 
 def test_login_window(monkeypatch):
