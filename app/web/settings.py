@@ -1,6 +1,6 @@
 """Настройки учёта и административный сброс тестовых записей."""
-from decimal import Decimal
 import re
+from decimal import Decimal
 
 from aiohttp import web
 from sqlalchemy import select
@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app.db.models import Landlord
 from app.db.seed_defaults import DEFAULT_SETTINGS
 from app.services import reset_service, settings_service
+from app.web import context as ctx
 from app.web.finance import form_error, today
 from app.web.pages import e, page
 from app.web.payments import selected_month
@@ -22,13 +23,13 @@ EDITABLE = {
 
 
 async def reset_form(request):
-    if not request["is_admin"] or not await reset_service.reset_allowed(request["db"]):
+    if not request[ctx.is_admin] or not await reset_service.reset_allowed(request[ctx.db]):
         return ""
     return f"""<details class="panel"><summary>Сброс тестовых данных</summary>
 <p>Будут удалены отметки оплат, свободные поступления и начисленная пеня за выбранный период.
 Начисления аренды и электричества сохранятся. Действие необратимо.</p>
 <form method="post" action="/app/settings/reset">
-<input type="hidden" name="submission" value="{request['new_submission']()}">
+<input type="hidden" name="submission" value="{request[ctx.new_submission]()}">
 <label>Период<select name="scope"><option value="month">За указанный месяц</option><option value="all">За всё время</option></select></label>
 <label>Месяц<input type="month" name="month" value="{today():%Y-%m}"></label>
 <label>Введите СБРОС<input name="confirmation" required autocomplete="off"></label>
@@ -36,7 +37,7 @@ async def reset_form(request):
 
 
 async def index(request):
-    db, landlord = request["db"], request["landlord"]
+    db, landlord = request[ctx.db], request[ctx.landlord]
     controls = []
     enabled = await settings_service.get_setting(db, landlord, "penalty_enabled") == "1"
     for key, title in EDITABLE.items():
@@ -54,7 +55,7 @@ async def index(request):
 
 
 async def save(request):
-    db, landlord = request["db"], request["landlord"]
+    db, landlord = request[ctx.db], request[ctx.landlord]
     data = await request.post()
     values = {}
     for key, label in EDITABLE.items():
@@ -74,18 +75,18 @@ async def save(request):
 
 
 async def reset(request):
-    if not request["is_admin"] or not await reset_service.reset_allowed(request["db"]):
+    if not request[ctx.is_admin] or not await reset_service.reset_allowed(request[ctx.db]):
         raise web.HTTPForbidden()
     data = await request.post()
     try:
         if data.get("confirmation") != "СБРОС" or data.get("scope") not in {"month", "all"}:
             raise ValueError("Подтвердите период и введите СБРОС.")
         period = selected_month(data.get("month")) if data["scope"] == "month" else None
-        if not request["take_submission"](str(data.get("submission", ""))):
+        if not request[ctx.take_submission](str(data.get("submission", ""))):
             raise ValueError("Подтверждение устарело. Откройте настройки заново.")
     except ValueError as exc:
         return form_error(str(exc))
-    db = request["db"]
-    await reset_service.reset_finances(db, request["landlord"], period, today())
+    db = request[ctx.db]
+    await reset_service.reset_finances(db, request[ctx.landlord], period, today())
     await db.commit()
     return web.HTTPSeeOther("/app/settings")

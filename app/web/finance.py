@@ -1,7 +1,7 @@
 """Формы ручного учёта."""
+import re
 from datetime import date, datetime
 from decimal import Decimal
-import re
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
@@ -11,7 +11,13 @@ from sqlalchemy.dialects.postgresql import insert
 from app.config import get_settings
 from app.db.enums import ExpenseCategory
 from app.db.models import FinanceSubmission, Meter, Premises, StandaloneReceipt
-from app.services import billing_service, directory_service, expense_service, reading_service
+from app.services import (
+    billing_service,
+    directory_service,
+    expense_service,
+    reading_service,
+)
+from app.web import context as ctx
 from app.web.pages import alphabetical, e, page
 
 EXPENSES = {
@@ -29,7 +35,7 @@ def today():
 def expense_form(request, period):
     options = "".join(f'<option value="{category.value}">{label}</option>' for category, label in sorted(EXPENSES.items(), key=lambda item: alphabetical(item[1])))
     action = "/app/finance/expense"
-    submission = request["new_submission"](action)
+    submission = request[ctx.new_submission](action)
     return f"""<form method="post" action="{action}">
 <input type="hidden" name="submission" value="{submission}">
 <div class="grid"><label>Категория<select name="category">{options}</select></label>
@@ -70,10 +76,10 @@ def form_error(text):
 
 async def claim_submission(request, data):
     token = str(data.get("submission", ""))
-    if not request["valid_submission"](token):
+    if not request[ctx.valid_submission](token):
         raise ValueError("Форма устарела. Откройте её заново.")
-    db = request["db"]
-    statement = insert(FinanceSubmission).values(token=token, landlord_id=request["landlord"])
+    db = request[ctx.db]
+    statement = insert(FinanceSubmission).values(token=token, landlord_id=request[ctx.landlord])
     claimed = await db.scalar(statement.on_conflict_do_nothing(
         index_elements=[FinanceSubmission.token],
     ).returning(FinanceSubmission.token))
@@ -93,10 +99,10 @@ async def save_expense(request):
         await claim_submission(request, data)
     except ValueError as exc:
         return form_error(str(exc))
-    db = request["db"]
-    user_id = request["operator_id"]
+    db = request[ctx.db]
+    user_id = request[ctx.operator_id]
     await expense_service.add_expense(
-        db, landlord_id=request["landlord"], category=ExpenseCategory(data["category"]),
+        db, landlord_id=request[ctx.landlord], category=ExpenseCategory(data["category"]),
         amount=amount, period=period, description=description, created_by_id=user_id,
     )
     await db.commit()
@@ -105,18 +111,18 @@ async def save_expense(request):
 
 async def save_reading(request):
     data = await request.post()
-    db = request["db"]
+    db = request[ctx.db]
     try:
         period, amount = entry(data)
         raw_meter = str(data.get("meter", ""))
         if not re.fullmatch(r"[0-9]{1,10}", raw_meter) or int(raw_meter) >= 2**31:
             raise ValueError("Выберите счётчик.")
         meter = await db.scalar(select(Meter).join(Premises).where(
-            Meter.id == int(raw_meter), Premises.landlord_id == request["landlord"]
-        ).with_for_update())
+            Meter.id == int(raw_meter), Premises.landlord_id == request[ctx.landlord]
+        ).with_for_update(of=Meter))
         if meter is None:
             raise ValueError("Счётчик не найден.")
-        user_id = request["operator_id"]
+        user_id = request[ctx.operator_id]
         await reading_service.upsert_reading(db, meter, period=period, curr_value=amount, created_by_id=user_id)
         await db.flush()
         next_period = await reading_service.next_reading_period(db, meter.id, period)
@@ -131,7 +137,7 @@ async def save_reading(request):
 
 
 async def forms(request, period):
-    meters = await directory_service.list_meters(request["db"], request["landlord"])
+    meters = await directory_service.list_meters(request[ctx.db], request[ctx.landlord])
     return f"""<details class="panel"><summary>Добавить расход</summary>{expense_form(request, period)}</details>
 <details class="panel"><summary>Внести показания</summary>{reading_form(period, meters)}</details>
 <details class="panel"><summary>Поступление без договора</summary>{receipt_form(request, period)}</details>"""
@@ -139,7 +145,7 @@ async def forms(request, period):
 
 def receipt_form(request, period):
     action = "/app/finance/receipt"
-    submission = request["new_submission"](action)
+    submission = request[ctx.new_submission](action)
     return f"""<form method="post" action="{action}">
 <input type="hidden" name="submission" value="{submission}">
 <div class="grid"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
@@ -156,10 +162,10 @@ async def save_receipt(request):
         await claim_submission(request, data)
     except ValueError as exc:
         return form_error(str(exc))
-    db = request["db"]
+    db = request[ctx.db]
     db.add(StandaloneReceipt(
-        landlord_id=request["landlord"], period=period, amount=amount,
-        payment_date=today(), created_by_id=request["operator_id"],
+        landlord_id=request[ctx.landlord], period=period, amount=amount,
+        payment_date=today(), created_by_id=request[ctx.operator_id],
     ))
     await db.commit()
     return web.HTTPSeeOther(f"/app/finance?month={period:%Y-%m}")

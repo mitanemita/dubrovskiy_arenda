@@ -1,8 +1,8 @@
 """Карточки справочников и формы, работающие с текущими записями."""
+import re
 from collections import Counter
 from datetime import date
 from decimal import Decimal
-import re
 
 from aiohttp import web
 from sqlalchemy import select
@@ -12,6 +12,7 @@ from app.db.enums import LeaseStatus, OrgType
 from app.db.models import Landlord, Lease, Meter, Premises, PropertySite, Tenant
 from app.services import directory_service as service
 from app.services import karta_service, technical_seed
+from app.web import context as ctx
 from app.web.finance import form_error, today
 from app.web.pages import alphabetical, e, page
 from app.web.payments import amount
@@ -122,19 +123,19 @@ async def owned(request, kind, key, *, lock=False):
     model = MODELS[kind]
     query = select(model).where(model.id == key)
     if kind == "leases":
-        query = query.join(Tenant).where(Tenant.landlord_id == request["landlord"])
+        query = query.join(Tenant).where(Tenant.landlord_id == request[ctx.landlord])
     elif kind == "meters":
-        query = query.join(Premises).where(Premises.landlord_id == request["landlord"])
+        query = query.join(Premises).where(Premises.landlord_id == request[ctx.landlord])
     else:
-        query = query.where(model.landlord_id == request["landlord"])
-    obj = await request["db"].scalar(query.with_for_update(of=model) if lock else query)
+        query = query.where(model.landlord_id == request[ctx.landlord])
+    obj = await request[ctx.db].scalar(query.with_for_update(of=model) if lock else query)
     if obj is None:
         raise web.HTTPNotFound()
     return obj
 
 
 async def edit(request):
-    db, landlord = request["db"], request["landlord"]
+    db, landlord = request[ctx.db], request[ctx.landlord]
     kind = request.match_info["kind"]
     record_id = request.match_info.get("id")
     obj = await owned(request, kind, int(record_id)) if record_id else None
@@ -218,7 +219,7 @@ async def save(request):
     kind = request.match_info["kind"]
     record_id = request.match_info.get("id")
     data = await request.post()
-    db, landlord = request["db"], request["landlord"]
+    db, landlord = request[ctx.db], request[ctx.landlord]
     if kind == "premises":
         await db.scalar(select(Landlord.id).where(Landlord.id == landlord).with_for_update())
     obj = await owned(request, kind, int(record_id), lock=True) if record_id else None

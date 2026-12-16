@@ -1,21 +1,37 @@
 """Кабинет оператора на общем веб-сервере бота."""
 import asyncio
+import re
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
-import re
 
 from aiohttp import web
 
 from app.config import get_settings
 from app.db.base import async_session_factory
-from app.karta.karta import STATUS_BADGE
 from app.db.enums import LeaseStatus
-from app.services import directory_service, expense_service, karta_service, report_service, task_service
-from app.web import directory as directory_forms, finance as finance_forms, payments, settings, tasks
-from app.web.auth import Auth, CapacityExceeded, COOKIE, LoginLimit, Submissions, SESSION_TTL
+from app.karta.karta import STATUS_BADGE
+from app.services import (
+    directory_service,
+    expense_service,
+    karta_service,
+    report_service,
+    task_service,
+)
+from app.web import context as ctx
+from app.web import directory as directory_forms
+from app.web import finance as finance_forms
+from app.web import payments, settings, tasks
+from app.web.auth import (
+    COOKIE,
+    SESSION_TTL,
+    Auth,
+    CapacityExceeded,
+    LoginLimit,
+    Submissions,
+)
 from app.web.keys import consume_key, digest_key, key_owner
 from app.web.pages import alphabetical, e, login, page
 
@@ -52,7 +68,7 @@ def stats(summary):
 
 
 async def dashboard(request):
-    db, landlord = request["db"], request["landlord"]
+    db, landlord = request[ctx.db], request[ctx.landlord]
     summary = await report_service.monthly_summary(db, landlord, month(request))
     unread = await task_service.count_task_notifications(db, landlord)
     today = finance_forms.today()
@@ -79,7 +95,7 @@ async def dashboard(request):
 
 
 async def finance(request):
-    db, landlord, period = request["db"], request["landlord"], month(request)
+    db, landlord, period = request[ctx.db], request[ctx.landlord], month(request)
     expenses = await expense_service.list_expenses(db, landlord, period)
     debtors = await report_service.tenant_payment_status(db, landlord, period)
     summary = await report_service.monthly_summary(db, landlord, period, status=debtors)
@@ -108,7 +124,7 @@ async def finance(request):
 
 
 async def directory(request):
-    db, landlord = request["db"], request["landlord"]
+    db, landlord = request[ctx.db], request[ctx.landlord]
     service = directory_service
     premises = await service.list_premises(db, landlord)
     occupants = await service.active_occupants(db, landlord)
@@ -208,10 +224,10 @@ async def map_save_settings(request):
     contours = form.getall("contour", [])
     if not contours or any(not isinstance(key, str) or len(key) > 64 for key in contours):
         return invalid("Выберите помещения или лестницы на карте.")
-    db = request["db"]
+    db = request[ctx.db]
     try:
         litera = directory_service.normalize_litera(str(form.get("litera", "")), required=True) if action == "assign" else None
-        await karta_service.update_technical_literas(db, request["landlord"], contours, litera)
+        await karta_service.update_technical_literas(db, request[ctx.landlord], contours, litera)
         await db.commit()
     except ValueError as exc:
         await db.rollback()
@@ -228,7 +244,7 @@ def _map_amount(value, unit, estimated=False):
 
 
 async def map_litera(request):
-    data = await karta_service.technical_map_data(request["db"], request["landlord"])
+    data = await karta_service.technical_map_data(request[ctx.db], request[ctx.landlord])
     profiles = data["litera_profiles"]
     summaries = data["litera_summaries"]
     names = {key: profile["name"] for key, profile in profiles.items()}
@@ -309,14 +325,14 @@ async def map_litera(request):
 
 async def map_save_litera(request):
     form = await request.post()
-    db = request["db"]
+    db = request[ctx.db]
     try:
         name = directory_service.normalize_litera(str(form.get("litera", "")), required=True)
         fields = karta_service.LITERA_FIELDS | karta_service.LITERA_ACCOUNTING_FIELDS
         parameters = {field: str(form.get(field, "")).strip() for field in fields}
         if any(len(value) > 1000 for value in parameters.values()):
             raise ValueError("Параметр должен быть не длиннее 1000 символов.")
-        await karta_service.update_litera_parameters(db, request["landlord"], name, parameters)
+        await karta_service.update_litera_parameters(db, request[ctx.landlord], name, parameters)
         await db.commit()
     except ValueError as exc:
         await db.rollback()
@@ -325,7 +341,7 @@ async def map_save_litera(request):
 
 
 async def map_plan(request):
-    html = await karta_service.render_technical_html(request["db"], request["landlord"])
+    html = await karta_service.render_technical_html(request[ctx.db], request[ctx.landlord])
     return web.Response(body=html, content_type="text/html", charset="utf-8")
 
 
@@ -361,14 +377,14 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
                     landlord = await landlord_id(db, employee_id)
                     if landlord is None:
                         raise web.HTTPServiceUnavailable(text="Рабочая база ещё не настроена.")
-                    request["db"], request["landlord"] = db, landlord
-                    request["new_submission"] = lambda purpose="": submissions.begin(token, purpose)
-                    request["valid_submission"] = lambda key: submissions.valid(token, key, request.path)
-                    request["take_submission"] = lambda key: submissions.take(token, key)
+                    request[ctx.db], request[ctx.landlord] = db, landlord
+                    request[ctx.new_submission] = lambda purpose="": submissions.begin(token, purpose)
+                    request[ctx.valid_submission] = lambda key: submissions.valid(token, key, request.path)
+                    request[ctx.take_submission] = lambda key: submissions.take(token, key)
                     if request.path.startswith("/app/settings"):
-                        request["is_admin"] = await is_admin(db, employee_id)
+                        request[ctx.is_admin] = await is_admin(db, employee_id)
                     if request.method == "POST":
-                        request["operator_id"] = await operator_id(db, employee_id)
+                        request[ctx.operator_id] = await operator_id(db, employee_id)
                     response = await handler(request)
         except CapacityExceeded as exc:
             response = page("Вход в кабинет", f'<p role="alert">{e(exc)}</p>', status=429)
@@ -383,6 +399,8 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         # Браузер подставляет Origin: null для POST HTML-формы при no-referrer.
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Frame-Options"] = "SAMEORIGIN" if request.path == "/app/map/plan" else "DENY"
+        if isinstance(response, web.HTTPException):
+            raise response
         return response
 
     async def login_start(request):
@@ -411,8 +429,8 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         return response
 
     async def logout(request):
-        await auth.close_session(request["db"], request.cookies.get(COOKIE, ""))
-        await request["db"].commit()
+        await auth.close_session(request[ctx.db], request.cookies.get(COOKIE, ""))
+        await request[ctx.db].commit()
         response = web.HTTPSeeOther("/app/login")
         response.del_cookie(COOKIE, path="/app/")
         return response

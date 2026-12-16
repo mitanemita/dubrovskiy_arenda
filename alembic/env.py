@@ -20,7 +20,7 @@ if config.config_file_name is not None and connection is None:
     fileConfig(config.config_file_name)
 
 # URL подставляется из настроек приложения (.env), не из alembic.ini.
-config.set_main_option("sqlalchemy.url", get_settings().sqlalchemy_dsn)
+config.set_main_option("sqlalchemy.url", get_settings().sqlalchemy_dsn.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
@@ -51,9 +51,11 @@ async def run_migrations_online() -> None:
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
-    async with connectable.connect() as connection:
-        await connection.run_sync(_do_run_migrations)
-    await connectable.dispose()
+    try:
+        async with connectable.connect() as connection:
+            await connection.run_sync(_do_run_migrations)
+    finally:
+        await connectable.dispose()
 
 
 if context.is_offline_mode():

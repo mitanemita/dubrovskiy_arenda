@@ -13,10 +13,9 @@ from app.db.enums import (
     OrgType,
     PaymentStatus,
     TaskPriority,
-    TaskStatus,
     TaxMode,
 )
-from app.db.models import Charge, Landlord, Lease, Notification, Premises, Task, Tenant
+from app.db.models import Charge, Landlord, Lease, Notification, Premises, Tenant
 from app.scheduler import jobs
 from app.services import billing_service, payment_service, task_service
 
@@ -294,7 +293,7 @@ async def test_task_assignee_create_update(session, landlord):
 
 async def test_list_done_tasks(session, landlord):
     a = await task_service.create_task(session, landlord_id=landlord.id, title="A")
-    b = await task_service.create_task(session, landlord_id=landlord.id, title="B")
+    await task_service.create_task(session, landlord_id=landlord.id, title="B")
     await session.flush()
     await task_service.mark_done(session, a.id)
     await session.flush()

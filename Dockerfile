@@ -10,9 +10,13 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY app ./app
+COPY alembic ./alembic
+COPY alembic.ini .
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin arenda
+USER 10001
 
-# Версия сборки (передаёт deploy.sh) — видна в /version и в логах бота
+# Версия сборки (передаёт deploy.sh) — видна в логах бота
 ARG GIT_COMMIT=unknown
 ARG GIT_BRANCH=unknown
 ARG BUILD_DATE=unknown

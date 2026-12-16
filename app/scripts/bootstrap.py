@@ -4,14 +4,14 @@
     python -m app.scripts.bootstrap
 
 Идемпотентно: повторный запуск не создаёт дубли. Реквизиты арендодателя
-и параметры потом правятся через бота.
+и параметры потом правятся в кабинете.
 """
 from __future__ import annotations
 
 import asyncio
 import os
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.db.base import async_session_factory
@@ -24,7 +24,8 @@ from app.utils.logger import logger
 async def bootstrap() -> None:
     settings = get_settings()
     async with async_session_factory() as session:
-        landlord = (await session.execute(select(Landlord).limit(1))).scalar_one_or_none()
+        await session.execute(select(func.pg_advisory_xact_lock(72401, 2)))
+        landlord = (await session.execute(select(Landlord).order_by(Landlord.id).limit(1))).scalar_one_or_none()
         if landlord is None:
             landlord = Landlord(
                 name=os.environ.get("LANDLORD_NAME", "Мой бизнес"),
@@ -34,7 +35,7 @@ async def bootstrap() -> None:
             )
             session.add(landlord)
             await session.flush()
-            logger.info("Создан арендодатель id=%s (%s)", landlord.id, landlord.name)
+            logger.info("Создан арендодатель id=%s", landlord.id)
         else:
             logger.info("Арендодатель уже существует id=%s", landlord.id)
 
@@ -45,10 +46,10 @@ async def bootstrap() -> None:
             exists = (await session.execute(select(User).where(User.tg_id == tg_id))).scalar_one_or_none()
             if exists is None:
                 session.add(User(landlord_id=landlord.id, tg_id=tg_id, role=UserRole.owner, name="Владелец"))
-                logger.info("Добавлен владелец tg_id=%s", tg_id)
+                logger.info("Добавлен владелец")
 
         await session.commit()
-    logger.info("Инициализация завершена. Реквизиты и настройки правьте через бота.")
+    logger.info("Инициализация завершена. Реквизиты и настройки правьте в кабинете.")
 
 
 if __name__ == "__main__":

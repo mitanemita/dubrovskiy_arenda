@@ -7,15 +7,13 @@ import pytest_asyncio
 from sqlalchemy import func, select
 
 from app.db.enums import (
-    ChargeType,
     ExpenseCategory,
     ExpenseMode,
     LeaseStatus,
     OrgType,
-    PaymentStatus,
     TaxMode,
 )
-from app.db.models import Adjustment, Charge, Expense, Landlord, Lease, Payment, Premises, Tenant
+from app.db.models import Adjustment, Expense, Landlord, Lease, Premises, Tenant
 from app.services import (
     adjustment_service,
     billing_service,

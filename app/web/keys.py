@@ -1,8 +1,8 @@
 """Выпуск и поиск личных ключей веб-кабинета."""
 
+import re
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-import re
 from secrets import token_urlsafe
 
 from sqlalchemy import delete, select, update

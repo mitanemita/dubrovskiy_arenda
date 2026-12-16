@@ -1,7 +1,7 @@
 """Приём оплат и корректировки с проверкой принадлежности записи."""
+import re
 from datetime import date
 from decimal import Decimal
-import re
 
 from aiohttp import web
 from sqlalchemy import select
@@ -10,6 +10,7 @@ from app.db.enums import ChargeStatus, ChargeType, LeaseStatus
 from app.db.models import Charge, Expense, Lease, Premises, Tenant
 from app.domain.allocation import charge_status
 from app.services import adjustment_service, billing_service, payment_service
+from app.web import context as ctx
 from app.web.finance import EXPENSES, claim_submission, form_error, today
 from app.web.pages import alphabetical, e, page
 
@@ -34,9 +35,9 @@ def selected_month(raw):
 
 async def lease_for(request, *, lock=False):
     query = select(Lease, Tenant.name).join(Tenant).where(
-        Lease.id == int(request.match_info["id"]), Tenant.landlord_id == request["landlord"],
+        Lease.id == int(request.match_info["id"]), Tenant.landlord_id == request[ctx.landlord],
     )
-    row = (await request["db"].execute(query.with_for_update(of=Lease) if lock else query)).one_or_none()
+    row = (await request[ctx.db].execute(query.with_for_update(of=Lease) if lock else query)).one_or_none()
     if row is None:
         raise web.HTTPNotFound()
     return row
@@ -72,13 +73,13 @@ async def estimate_period(db, lease, period, charges):
 
 
 async def contract_index(request):
-    db = request["db"]
+    db = request[ctx.db]
     try:
         period = selected_month(request.query.get("month", today().strftime("%Y-%m")))
     except ValueError as exc:
         return form_error(str(exc))
     leases = (await db.execute(select(Lease, Tenant.name, Premises.label).join(Tenant).join(Premises).where(
-        Tenant.landlord_id == request["landlord"],
+        Tenant.landlord_id == request[ctx.landlord],
     ))).all()
     leases.sort(key=lambda row: (alphabetical(row[1]), alphabetical(row[0].contract_no)))
     ids = [row[0].id for row in leases]
@@ -106,7 +107,7 @@ async def contract_index(request):
 <summary>{e(name)} <span class="metadata">{e(premises)} · № {e(lease.contract_no)} · {display}</span></summary>
 <div class="detail-body" data-panel-target><a href="{path}">Карточка договора</a></div>
 </details></article>""")
-    token = request["new_submission"]("/app/finance/contracts/batch")
+    token = request[ctx.new_submission]("/app/finance/contracts/batch")
     return page("Оплаты", f"""<div class="section-head"><h1>Оплаты</h1>
 <form method="get" class="month-picker"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
 <button class="secondary">Показать</button></form></div>
@@ -121,7 +122,7 @@ data-confirm="Записать оплату аренды по выбранным
 
 async def record_selected(request):
     form = await request.post()
-    db = request["db"]
+    db = request[ctx.db]
     try:
         period = selected_month(form.get("month"))
         selected = form.getall("rent", [])
@@ -135,14 +136,14 @@ async def record_selected(request):
             balances[int(raw_id)] = amount(raw_amount)
         await claim_submission(request, form)
         leases = (await db.scalars(select(Lease).join(Tenant).where(
-            Lease.id.in_(balances), Tenant.landlord_id == request["landlord"],
+            Lease.id.in_(balances), Tenant.landlord_id == request[ctx.landlord],
         ).order_by(Lease.id).with_for_update(of=Lease))).all()
         current_day = today()
         if len(leases) != len(balances) or any(not can_pay(lease, period, current_day) for lease in leases):
             raise ValueError("Один из договоров больше недоступен для оплаты.")
         for lease in leases:
             await record_period(db, lease, period, ChargeType.rent, balances[lease.id],
-                                request["operator_id"], current_day)
+                                request[ctx.operator_id], current_day)
         await db.commit()
     except ValueError as exc:
         await db.rollback()
@@ -156,7 +157,7 @@ async def contract(request):
         period = selected_month(request.query.get("month", today().strftime("%Y-%m")))
     except ValueError as exc:
         return form_error(str(exc))
-    db = request["db"]
+    db = request[ctx.db]
     charges = await charges_for(db, lease.id, period)
     action = f"/app/finance/contracts/{lease.id}"
     active = can_pay(lease, period, today())
@@ -192,7 +193,7 @@ async def contract(request):
 def payment_form(request, action, period, button, *, value=None, expected=None, description="К оплате за месяц"):
     if expected is not None and expected <= 0:
         return ""
-    key = request["new_submission"](action)
+    key = request[ctx.new_submission](action)
     fields = (f'<input type="hidden" name="expected" value="{expected}"><p>{description}: <strong>{expected} ₽</strong></p>'
               if expected is not None else
               f'<label>Сумма, ₽<input name="amount" inputmode="decimal" value="{e(value)}" required></label>')
@@ -216,7 +217,7 @@ async def record_period(db, lease, period, kind, expected, actor, current_day):
 async def record(request):
     data = await request.post()
     operation = str(data.get("operation", ""))
-    db = request["db"]
+    db = request[ctx.db]
     try:
         period = selected_month(data.get("month"))
         lease, _ = await lease_for(request, lock=True)
@@ -224,7 +225,7 @@ async def record(request):
         if not existing_charge and not can_pay(lease, period, today()):
             raise ValueError("Договор не действует в выбранном месяце.")
         await claim_submission(request, data)
-        actor = request["operator_id"]
+        actor = request[ctx.operator_id]
         current_day = today()
         if operation in {"period", "rent"}:
             expected = amount(data.get("expected"))
@@ -264,13 +265,13 @@ async def record(request):
 
 async def adjustment_target(request, *, lock=False):
     kind = request.match_info["kind"]
-    db = request["db"]
+    db = request[ctx.db]
     record_id = int(request.match_info["id"])
     if kind == "expense":
-        query = select(Expense).where(Expense.id == record_id, Expense.landlord_id == request["landlord"])
+        query = select(Expense).where(Expense.id == record_id, Expense.landlord_id == request[ctx.landlord])
     else:
         query = select(Charge).join(Lease).join(Tenant).where(
-            Charge.id == record_id, Tenant.landlord_id == request["landlord"],
+            Charge.id == record_id, Tenant.landlord_id == request[ctx.landlord],
         )
     record = await db.scalar(query.with_for_update(of=Expense if kind == "expense" else Charge) if lock else query)
     if record is None:
@@ -292,7 +293,7 @@ async def correction(request):
 async def save_correction(request):
     kind, record = await adjustment_target(request, lock=True)
     data = await request.post()
-    db = request["db"]
+    db = request[ctx.db]
     try:
         new_amount = amount(data.get("amount"))
         reason = str(data.get("reason", "")).strip()
@@ -302,7 +303,7 @@ async def save_correction(request):
             raise ValueError("Сумма изменилась. Откройте запись заново.")
         if new_amount != record.amount:
             await adjustment_service.correct_amount(
-                db, landlord_id=request["landlord"], user_id=request["operator_id"],
+                db, landlord_id=request[ctx.landlord], user_id=request[ctx.operator_id],
                 entity_type=kind, entity_id=record.id, new_amount=new_amount, reason=reason,
             )
             if kind == "charge" and record.status != ChargeStatus.draft:
