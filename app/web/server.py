@@ -28,6 +28,7 @@ from app.web.auth import (
     COOKIE,
     SESSION_TTL,
     Auth,
+    client_ip,
     LoginLimit,
     Submissions,
 )
@@ -351,6 +352,7 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
     submissions = Submissions(get_settings().bot_token)
     login_lock = asyncio.Lock()
     limiter = LoginLimit()
+    proxies = {v.strip() for v in get_settings().trusted_proxy_ips.split(",") if v.strip()}
 
     @web.middleware
     async def cabinet(request, handler):
@@ -381,6 +383,8 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
                     request[ctx.valid_submission] = lambda key: submissions.valid(token, key, request.path)
                     if request.path.startswith("/app/settings"):
                         request[ctx.is_admin] = await is_admin(db, employee_id)
+                        if request.method == "POST" and not request[ctx.is_admin]:
+                            raise web.HTTPForbidden(text="Для изменения финансовых настроек нужны права администратора.")
                     if request.method == "POST":
                         request[ctx.operator_id] = await operator_id(db, employee_id)
                     response = await handler(request)
@@ -400,7 +404,7 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         return response
 
     async def login_start(request):
-        if not limiter.allow(request.remote):
+        if not limiter.allow(client_ip(request, proxies)):
             raise web.HTTPTooManyRequests(headers={"Retry-After": "60"})
         data = await request.post()
         digest = digest_key(str(data.get("access_key", "")).strip())

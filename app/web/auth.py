@@ -1,5 +1,6 @@
 """Браузерные сеансы и одноразовые подтверждения операций."""
 import hmac
+from ipaddress import ip_address
 import re
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from collections import deque
@@ -16,6 +17,16 @@ from app.db.models import WebSession
 COOKIE = "arenda_session"
 SESSION_TTL = 12 * 60 * 60
 SUBMISSION_TTL = 300
+
+
+def client_ip(request, trusted):
+    peer = request.remote
+    if peer and peer in trusted:
+        try:
+            return str(ip_address(request.headers.get("X-Real-IP", "")))
+        except ValueError:
+            pass
+    return peer
 
 
 class LoginLimit:

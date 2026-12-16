@@ -45,6 +45,10 @@ async def index(request):
         if current is None:
             current = DEFAULT_SETTINGS[key][0]
         controls.append(f'<label>{e(title)}<input name="{key}" value="{e(current)}" inputmode="decimal" required></label>')
+    if not request[ctx.is_admin]:
+        return page("Настройки", '<h1>Настройки учёта</h1><p>Изменение доступно администратору.</p>'
+                    + '<fieldset disabled>' + ''.join(controls) + '</fieldset>'
+                    + ('Пеня включена' if enabled else 'Пеня выключена'), signed_in=True)
     return page("Настройки", f"""<h1>Настройки учёта</h1><div class="stack"><section class="panel">
 <form method="post"><div class="grid">{''.join(controls)}</div>
 <label>Начисление пени<select name="penalty_enabled">

@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     # --- Приложение ---
     environment: str = Field(default="production", alias="APP_ENV")
     allow_test_reset: bool = Field(default=False, alias="ALLOW_TEST_RESET")
+    trusted_proxy_ips: str = Field(default="", alias="TRUSTED_PROXY_IPS")
     timezone: str = Field(default="Europe/Moscow", alias="TZ")
 
     @computed_field  # type: ignore[prop-decorator]
