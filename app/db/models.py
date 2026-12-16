@@ -242,8 +242,8 @@ class Lease(TimestampMixin, Base):
 
     tenant: Mapped[Tenant] = relationship(back_populates="leases")
     premises: Mapped[Premises] = relationship(back_populates="leases")
-    charges: Mapped[list[Charge]] = relationship(back_populates="lease", cascade="all, delete-orphan")
-    payments: Mapped[list[Payment]] = relationship(back_populates="lease", cascade="all, delete-orphan")
+    charges: Mapped[list[Charge]] = relationship(back_populates="lease", passive_deletes="all")
+    payments: Mapped[list[Payment]] = relationship(back_populates="lease", passive_deletes="all")
 
 
 # --------------------------------------------------------------------------- #
@@ -261,7 +261,7 @@ class Meter(TimestampMixin, Base):
     coefficient: Mapped[Decimal | None] = mapped_column(Numeric(6, 4))  # напр. 0.93 (УСН)
 
     premises: Mapped[Premises] = relationship(back_populates="meters")
-    readings: Mapped[list[MeterReading]] = relationship(back_populates="meter", cascade="all, delete-orphan")
+    readings: Mapped[list[MeterReading]] = relationship(back_populates="meter", passive_deletes="all")
 
 
 class MeterReading(TimestampMixin, Base):
@@ -307,7 +307,7 @@ class Charge(TimestampMixin, Base):
 
     lease: Mapped[Lease] = relationship(back_populates="charges")
     allocations: Mapped[list[PaymentAllocation]] = relationship(
-        back_populates="charge", cascade="all, delete-orphan"
+        back_populates="charge", passive_deletes="all"
     )
 
 
@@ -333,7 +333,7 @@ class Payment(TimestampMixin, Base):
 
     lease: Mapped[Lease] = relationship(back_populates="payments")
     allocations: Mapped[list[PaymentAllocation]] = relationship(
-        back_populates="payment", cascade="all, delete-orphan"
+        back_populates="payment", passive_deletes="all"
     )
 
 

@@ -245,8 +245,12 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         cleared_due = await client.post(f"/app/tasks/{tasks[0].id}", headers=headers, allow_redirects=False,
                                         data={"revision": await current_revision(client, f"/app/tasks/{tasks[0].id}", headers), "title": "Одна", "priority": "high", "due_date": ""})
         assert cleared_due.status == 303 and tasks[0].due_date is None
+        stale = await client.post("/app/tasks/complete", headers=headers, data={"task": str(tasks[0].id)})
+        assert stale.status == 409
+        selected = MultiDict([("task", f"{task.id}:" + await current_revision(client, f"/app/tasks/{task.id}", headers))
+                              for task in tasks])
         completed = await client.post("/app/tasks/complete", headers=headers,
-                                      data=MultiDict(("task", str(task.id)) for task in tasks),
+                                      data=selected,
                                       allow_redirects=False)
         assert completed.status == 303
         assert all(task.status.value == "done" for task in tasks)

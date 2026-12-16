@@ -34,7 +34,7 @@ def task_form(task=None):
 def render_tasks(items, *, done: bool, unread: int):
     rows = []
     for task in items:
-        check = (f'<input type="checkbox" name="task" form="task-selection" value="{task.id}" '
+        check = (f'<input type="checkbox" name="task" form="task-selection" value="{task.id}:{revisions.version(task)}" '
                  f'aria-label="Выбрать: {e(task.title)}">' if not done else "")
         rows.append(f"""<article class="list-item task-item" data-priority="{task.priority.value}" data-search-item>
 <span>{check}</span><details id="task-{task.id}"><summary>{e(task.title)}
@@ -158,18 +158,22 @@ async def action(request):
 
 async def complete_selected(request):
     data = await request.post()
-    values = data.getall("task", [])
+    selected = [str(item).partition(":") for item in data.getall("task", [])]
+    values = [item[0] for item in selected]
     if not values or len(values) > 100 or any(not str(value).isascii() or not str(value).isdigit()
                                                or len(str(value)) > 10 for value in values):
         raise web.HTTPUnprocessableEntity(text="Выберите от одной до ста задач.")
-    ids = {int(value) for value in values}
+    versions = {int(key): version for key, _, version in selected}
+    ids = set(versions)
     if any(not 0 < task_id < 2**31 for task_id in ids):
         raise web.HTTPUnprocessableEntity(text="Проверьте выбранные задачи.")
     db = request[ctx.db]
     tasks = (await db.scalars(select(Task).where(Task.id.in_(ids), Task.landlord_id == request[ctx.landlord])
-                             .order_by(Task.id).with_for_update())).all()
+                             .order_by(Task.id).with_for_update().execution_options(populate_existing=True))).all()
     if len(tasks) != len(ids):
         raise web.HTTPNotFound()
+    for task in tasks:
+        revisions.verify({"revision": versions[task.id]}, revisions.version(task), "/app/tasks")
     for task in tasks:
         await task_service.mark_done(db, task.id)
         await task_service.mark_task_notifications_read(db, task.id)

@@ -427,3 +427,14 @@ async def test_correct_opening_interval(session, lease):
     meter = await session.scalar(select(Meter).where(Meter.premises_id == lease.premises_id))
     row = await upsert_reading(session, meter, period=date(2026, 4, 1), curr_value=Decimal("15340"))
     assert row.prev_value == 15230 and row.consumption == 110
+
+
+async def test_orm_cannot_cascade_delete_lease(session, lease):
+    from sqlalchemy.exc import IntegrityError
+
+    await billing_service.create_rent_charge(session, lease, date(2026, 4, 1))
+    await session.flush()
+    with pytest.raises(IntegrityError):
+        await session.delete(lease)
+        await session.flush()
+    await session.rollback()
