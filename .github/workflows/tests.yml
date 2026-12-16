@@ -53,6 +53,15 @@ jobs:
         run: |
           docker build -t arenda-ci .
           docker run --rm arenda-ci python -c "import os, app.bot.runner; assert os.geteuid() != 0"
+      - name: Smoke test Compose with isolated PostgreSQL
+        run: |
+          printf '%s\n' DB_USER=ci DB_PASSWORD=ci_synthetic DB_NAME=compose_test WEB_ENABLED=false > .env
+          docker compose config --quiet
+          docker compose up -d --wait db
+          docker compose run --rm --build migrate
+          docker compose run --rm --build --no-deps bot python -m app.scripts.bootstrap
+          docker compose run --rm --no-deps bot python -m app.scripts.healthcheck
+          docker compose run --rm --no-deps bot python -m app.scripts.check_finances
   dependencies:
     runs-on: ubuntu-latest
     steps:
