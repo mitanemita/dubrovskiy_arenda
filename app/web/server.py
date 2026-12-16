@@ -20,6 +20,7 @@ from app.services import (
     directory_service,
     expense_service,
     karta_service,
+    lease_history,
     report_service,
     task_service,
 )
@@ -136,6 +137,7 @@ async def finance(request):
 async def directory(request):
     db, landlord = request[ctx.db], request[ctx.landlord]
     service = directory_service
+    period = month(request) if request.query.get("month") else None
     premises = await service.list_premises(db, landlord)
     occupants = await service.active_occupants(db, landlord)
     tenants = await service.list_tenants(db, landlord)
@@ -144,10 +146,16 @@ async def directory(request):
     premises_names = {x.id: service.premises_title(x) for x in premises}
     premises_literas = {x.id: x.litera for x in premises if x.litera}
     occupancy = request.query.get("occupancy", "all")
-    if occupancy in {"free", "occupied"}:
+    if occupancy not in {"free", "occupied"}:
+        occupancy = "all"
+    else:
         premises = [x for x in premises if bool(occupants.get(x.id) or x.is_occupied) == (occupancy == "occupied")]
     tenant_names = {x.id: x.name for x in tenants}
     current_day = finance_forms.today()
+    archived = [lease for lease in leases if lease.status == LeaseStatus.ended
+                or (lease.end_date and lease.end_date < current_day)]
+    archived_ids = {lease.id for lease in archived}
+    history = await lease_history.for_month(db, landlord, archived, period) if period else {}
     current_leases, archived_leases = [], []
     for lease in leases:
         labels = [tenant_names.get(lease.tenant_id)]
@@ -155,11 +163,15 @@ async def directory(request):
             labels.append(f"Литера {litera}")
         if lease.end_date:
             labels.append(f"Окончание {lease.end_date:%d.%m.%Y}")
-        row = (lease.id, lease.contract_no, " · ".join(label for label in labels if label), "")
-        if lease.status == LeaseStatus.ended or (lease.end_date and lease.end_date < current_day):
-            archived_leases.append(row)
+        if lease.id in history:
+            info = history[lease.id]
+            if not info.charges and not lease_history.overlaps(lease, period):
+                continue
+            labels.append(payments.month_summary(info))
         else:
-            current_leases.append(row)
+            labels.append(f"День оплаты — {lease.payment_day}-е число")
+        rows = archived_leases if lease.id in archived_ids else current_leases
+        rows.append((lease.id, lease.contract_no, " · ".join(label for label in labels if label), ""))
     sections = [
         ("Арендаторы", "tenants", [(x.id, x.name, x.inn, "") for x in tenants]),
         ("Действующие договоры", "leases", current_leases),
@@ -184,22 +196,34 @@ async def directory(request):
                 '</details></article>')
 
     blocks = []
+    month_value = f"{period:%Y-%m}" if period else ""
+    month_query = f"&amp;month={month_value}" if period else ""
     for title, kind, rows in sections:
         path_kind = "leases" if kind == "lease-history" else kind
-        items = "".join(card(f"/app/directory/{path_kind}/{item_id}", f"{kind}-{item_id}", label, detail, status)
+        suffix = f"?month={month_value}" if period and kind == "lease-history" else ""
+        items = "".join(card(f"/app/directory/{path_kind}/{item_id}{suffix}", f"{kind}-{item_id}", label, detail, status)
                         for item_id, label, detail, status in sorted(rows, key=lambda row: alphabetical(row[1])))
         filters = ""
+        if kind == "lease-history":
+            reset = f'<a href="?occupancy={occupancy}&amp;month=#directory-section-lease-history">Все месяцы</a>' if period else ""
+            filters = f"""<form method="get" action="/app/directory#directory-section-lease-history" class="month-picker" data-month-picker>
+<input type="hidden" name="occupancy" value="{occupancy}">
+<label>Месяц действия договора<input type="month" name="month" value="{month_value}" required></label>
+<button class="secondary">Показать</button>{reset}</form>"""
         if kind == "premises":
             filters = '<nav class="tabs" aria-label="Занятость помещений">' + "".join(
-                f'<a href="?occupancy={key}" {"aria-current=page" if key == occupancy else ""}>{name}</a>'
+                f'<a href="?occupancy={key}{month_query}" {"aria-current=page" if key == occupancy else ""}>{name}</a>'
                 for key, name in (("all", "Все"), ("free", "Свободные"), ("occupied", "Занятые"))
             ) + '</nav>'
         count = len(rows)
         add = "" if kind == "lease-history" else card(f"/app/directory/{kind}/new", f"{kind}-new", "Добавить")
-        opened = " open" if kind == "premises" or (count < 10 and kind != "lease-history") else ""
+        expanded = "month" in request.query if kind == "lease-history" else (kind == "premises" or count < 10)
+        opened = " open" if expanded else ""
+        empty = (f"За {period:%m.%Y} завершённых договоров нет."
+                 if period and kind == "lease-history" else "Записей пока нет.")
         blocks.append(f'<details class="panel" id="directory-section-{kind}"{opened}>'
                       f'<summary>{title} · {count}</summary>{filters}{add}'
-                      f'{items or "<p>Записей пока нет.</p>"}</details>')
+                      f'{items or f"<p>{empty}</p>"}</details>')
     owner = card("/app/directory/landlord/new", "owner", "Реквизиты арендодателя")
     return page("Справочники", '<div class="section-head"><h1>Справочники</h1></div>'
                 '<div class="stack" id="directory-workspace" data-inline-region><label class="search">Поиск по справочникам'

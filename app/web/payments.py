@@ -4,11 +4,11 @@ from datetime import date
 from decimal import Decimal
 
 from aiohttp import web
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db.enums import ChargeType, LeaseStatus
-from app.db.models import FinancialTerm, Charge, Expense, Lease, Premises, Tenant
-from app.services import adjustment_service, billing_service, payment_service, terms
+from app.db.models import Charge, Expense, Lease, Premises, Tenant
+from app.services import adjustment_service, billing_service, lease_history, payment_service, terms
 from app.web import context as ctx
 from app.web.finance import EXPENSES, REFERENCE_FIELD, claim_submission, form_error, today
 from app.web.pages import alphabetical, e, page
@@ -71,6 +71,20 @@ async def estimate_period(db, lease, period, charges):
     return balance, rent
 
 
+def month_summary(info):
+    parts = [f"Срок оплаты {info.due:%d.%m.%Y}" if info.due else "Срок оплаты не указан"]
+    if not info.charges:
+        parts.append("Нет начислений")
+    else:
+        paid = sum(c.paid_amount for c in info.charges)
+        parts.append(f"Оплачено {paid:,.2f} ₽".replace(",", " "))
+        dates = sorted({day for rows in info.payments.values() for day, _ in rows if day})
+        if dates:
+            label = "Дата оплаты" if len(dates) == 1 else "Даты оплаты"
+            parts.append(label + " " + ", ".join(f"{day:%d.%m.%Y}" for day in dates))
+    return " · ".join(parts)
+
+
 async def contract_index(request):
     db = request[ctx.db]
     try:
@@ -81,35 +95,30 @@ async def contract_index(request):
         Tenant.landlord_id == request[ctx.landlord],
     ))).all()
     leases.sort(key=lambda row: (alphabetical(row[1]), alphabetical(row[0].contract_no)))
-    ids = [row[0].id for row in leases]
-    charges = (await db.scalars(select(Charge).where(
-        Charge.lease_id.in_(ids), Charge.period == period, Charge.type == ChargeType.rent
-    ))).all() if ids else []
-    rent_by_lease = {}
-    for charge in charges:
-        rent_by_lease.setdefault(charge.lease_id, []).append(charge)
+    history = await lease_history.for_month(db, request[ctx.landlord], [row[0] for row in leases], period)
     items = []
     current_day = today()
-    prices = {}
-    history = await db.execute(select(FinancialTerm.key, FinancialTerm.effective, FinancialTerm.value)
-        .where(FinancialTerm.landlord_id == request[ctx.landlord], FinancialTerm.key.like("rent/%"))
-        .order_by(FinancialTerm.effective, FinancialTerm.id))
-    for key, effective, value in history:
-        prices.setdefault(key, None)
-        if effective <= period:
-            prices[key] = Decimal(value)
     for lease, name, premises in leases:
-        current = rent_by_lease.get(lease.id)
-        outstanding = debt_total(current) if current else prices.get(f"rent/{lease.id}", lease.rent_amount)
+        info = history[lease.id]
+        if not info.charges and not lease_history.overlaps(lease, period):
+            continue
+        current = [item for item in info.charges if item.type == ChargeType.rent]
+        outstanding = debt_total(current) if current else info.rent
         eligible = can_pay(lease, period, current_day)
         select_rent = ""
         if eligible and outstanding is not None and outstanding > 0:
             select_rent = (f'<input type="checkbox" name="rent" form="rent-selection" value="{lease.id}:{outstanding}" '
                            f'data-cents="{int(outstanding * 100)}" aria-label="Отметить аренду: {e(name)}, договор {e(lease.contract_no)}">')
-        display = f'Остаток аренды {outstanding:,.2f} ₽'.replace(",", " ") if eligible and outstanding is not None and outstanding > 0 else (
-            "Аренда закрыта" if eligible else "Вне срока договора")
-        if eligible and outstanding is None:
+        if not eligible:
+            ended = lease.status == LeaseStatus.ended or (lease.end_date and lease.end_date < current_day)
+            display = "Договор завершён" if ended else "Вне срока договора"
+            if info.charges:
+                display += f" · Остаток {debt_total(info.charges):,.2f} ₽".replace(",", " ")
+        elif outstanding is None:
             display = "Сверьте ставку аренды"
+        else:
+            display = f"Остаток аренды {outstanding:,.2f} ₽".replace(",", " ") if outstanding else "Аренда закрыта"
+        display += " · " + month_summary(info)
         path = f"/app/finance/contracts/{lease.id}?month={period:%Y-%m}"
         items.append(f"""<article class="list-item" data-search-item>
 <span>{select_rent}</span><details id="lease-{lease.id}" data-payment-panel="{path}">
@@ -118,7 +127,7 @@ async def contract_index(request):
 </details></article>""")
     token = request[ctx.new_submission]("/app/finance/contracts/batch")
     return page("Оплаты", f"""<div class="section-head"><h1>Оплаты</h1>
-<form method="get" class="month-picker"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
+<form method="get" class="month-picker" data-month-picker><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label>
 <button class="secondary">Показать</button></form></div>
 <div class="stack" id="payment-workspace" data-inline-region><section class="panel">
 <div class="toolbar"><label class="search">Поиск<input type="search" data-filter placeholder="Арендатор, помещение или договор"></label>
@@ -126,7 +135,7 @@ async def contract_index(request):
 data-confirm="Записать оплату аренды по выбранным договорам?">
 <input type="hidden" name="month" value="{period:%Y-%m}"><input type="hidden" name="submission" value="{token}">
 <button>Отметить аренду выбранных</button><output></output></form></div>
-{''.join(items) or '<p>Договоров пока нет.</p>'}</section></div>""", signed_in=True)
+{''.join(items) or '<p>За выбранный месяц договоров нет.</p>'}</section></div>""", signed_in=True)
 
 
 async def record_selected(request):
@@ -162,12 +171,19 @@ async def record_selected(request):
 
 async def contract(request):
     lease, tenant = await lease_for(request)
-    try:
-        period = selected_month(request.query.get("month", today().strftime("%Y-%m")))
-    except ValueError as exc:
-        return form_error(str(exc))
     db = request[ctx.db]
-    charges = await charges_for(db, lease.id, period)
+    if "month" in request.query:
+        try:
+            period = selected_month(request.query["month"])
+        except ValueError as exc:
+            return form_error(str(exc))
+    elif lease.status == LeaseStatus.ended or (lease.end_date and lease.end_date < today()):
+        latest = await db.scalar(select(func.max(Charge.period)).where(Charge.lease_id == lease.id))
+        period = latest or (lease.end_date or today()).replace(day=1)
+    else:
+        period = today().replace(day=1)
+    info = (await lease_history.for_month(db, request[ctx.landlord], [lease], period))[lease.id]
+    charges = info.charges
     action = f"/app/finance/contracts/{lease.id}"
     active = can_pay(lease, period, today())
     rows = ""
@@ -175,11 +191,15 @@ async def contract(request):
         debt = max(charge.amount - charge.paid_amount, Decimal(0))
         pay = (f'<button name="operation" value="charge.{charge.id}">Записать оплату</button>'
                if debt else "")
+        dates = "<br>".join(
+            f"{paid_on:%d.%m.%Y} · {amount} ₽" if paid_on else f"Дата не указана · {amount} ₽"
+            for paid_on, amount in info.payments.get(charge.id, ())
+        ) or ("Дата не указана" if charge.paid_amount else "—")
         rows += f"""<tr><td data-label="Вид">{CHARGE_LABELS[charge.type]}</td>
 <td data-label="Начислено, ₽">{charge.amount}</td><td data-label="Оплачено, ₽">{charge.paid_amount}</td>
-<td data-label="Остаток, ₽">{debt}</td><td data-label="Действия" class="charge-actions"><a href="/app/finance/correct/charge/{charge.id}">Корректировка</a>
+<td data-label="Дата оплаты">{dates}</td><td data-label="Остаток, ₽">{debt}</td><td data-label="Действия" class="charge-actions"><a href="/app/finance/correct/charge/{charge.id}">Корректировка</a>
 {payment_form(request, action, period, pay, value=debt) if pay else ''}</td></tr>"""
-    month_form = f'<form method="get" action="{action}"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label><button>Показать</button></form>'
+    month_form = f'<form method="get" class="month-picker" data-month-picker action="{action}"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label><button>Показать</button></form>'
     choices = ""
     if active:
         try:
@@ -202,11 +222,13 @@ async def contract(request):
 {payment_form(request, action, period, rent_button, expected=rent, description="К оплате за аренду")}
 {payment_form(request, action, period, electricity)}
 {payment_form(request, action, period, arbitrary)}</div></section>"""
+    due = f"<p>Срок оплаты аренды — <strong>{info.due:%d.%m.%Y}</strong></p>" if info.due else ""
     end_note = f" · Окончание {lease.end_date:%d.%m.%Y}" if lease.end_date else ""
+    table = f"""<div class="table-wrap report-table">
+<table><thead><tr><th>Вид</th><th>Начислено, ₽</th><th>Оплачено, ₽</th><th>Дата оплаты</th><th>Остаток, ₽</th><th>Действия</th>
+</tr></thead><tbody>{rows}</tbody></table></div>""" if rows else f"<p>За {period:%m.%Y} начислений нет.</p>"
     return page("Договор", f"""<div class="section-head"><div><h1>{e(tenant)}</h1><p>Договор № {e(lease.contract_no)}{end_note}</p></div>
-{month_form}</div><div class="stack" data-contract-content><section class="panel"><h2>Начисления</h2><div class="table-wrap report-table">
-<table><thead><tr><th>Вид</th><th>Начислено, ₽</th><th>Оплачено, ₽</th><th>Остаток, ₽</th><th>Действия</th>
-</tr></thead><tbody>{rows}</tbody></table></div></section>{choices}</div>""", signed_in=True)
+{month_form}</div><div class="stack" data-contract-content><section class="panel"><h2>Начисления за {period:%m.%Y}</h2>{due}{table}</section>{choices}</div>""", signed_in=True)
 
 
 def payment_form(request, action, period, button, *, value=None, expected=None, description="К оплате за месяц"):

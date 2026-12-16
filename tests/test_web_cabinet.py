@@ -1096,3 +1096,89 @@ async def test_bank_reference_race(operator_cabinet, postgres_engine):
     assert sum(await asyncio.gather(attempt("a"), attempt("b"))) == 1
     async with factory() as db:
         assert len((await db.scalars(select(FinanceSubmission))).all()) == 1
+
+
+async def test_history_filters_by_month_and_keeps_period_in_card(operator_cabinet):
+    client, db, owner, other = operator_cabinet
+
+    async def ended(landlord, number, month):
+        room = await directory_service.create_premises(db, landlord_id=landlord, label=number)
+        tenant = await directory_service.create_tenant(
+            db, landlord_id=landlord, name="Арендатор", type=OrgType.ooo, inn=f"{landlord:08d}{month:02d}",
+        )
+        await db.flush()
+        lease = await directory_service.create_lease(
+            db, tenant_id=tenant.id, premises_id=room.id, contract_no=number, payment_day=31,
+            contract_date=date(2024, month, 10), end_date=date(2024, month, 28), rent_amount=Decimal("850"),
+        )
+        await directory_service.end_expired_leases(db, [lease], date(2024, 4, 1))
+        return lease
+
+    jan = await ended(owner, "H-JAN", 1)
+    feb = await ended(owner, "H-FEB", 2)
+    foreign = await ended(other, "H-FOREIGN", 2)
+    await db.commit()
+    all_months = await (await client.get("/app/directory")).text()
+    assert "История договоров · 2" in all_months and "День оплаты — 31-е число" in all_months
+    assert "H-FOREIGN" not in all_months
+    jan_key = f'id="directory-lease-history-{jan.id}"'
+    feb_key = f'id="directory-lease-history-{feb.id}"'
+    jan_html = await (await client.get("/app/directory?month=2024-01")).text()
+    feb_html = await (await client.get("/app/directory?month=2024-02&occupancy=free")).text()
+    assert jan_key in jan_html and feb_key not in jan_html
+    assert feb_key in feb_html and jan_key not in feb_html and "H-FOREIGN" not in feb_html
+    assert 'id="directory-section-lease-history" open' in feb_html
+    assert 'name="occupancy" value="free"' in feb_html and "Все месяцы" in feb_html
+    assert 'name="month" value="2024-02"' in feb_html and "Срок оплаты 29.02.2024" in feb_html
+    card = f"/app/directory/leases/{feb.id}?month=2024-02"
+    assert f'data-directory-panel="{card}"' in feb_html
+    card_html = await (await client.get(card)).text()
+    assert f'href="/app/finance/contracts/{feb.id}?month=2024-02"' in card_html
+    assert "История договоров · 0" in await (await client.get("/app/directory?month=2024-03")).text()
+    assert (await client.get("/app/directory?month=2024-13")).status == 400
+    assert (await client.get(f"/app/finance/contracts/{foreign.id}?month=2024-02")).status == 404
+
+
+async def test_history_shows_due_date_and_split_receipts_by_charge_month(operator_cabinet):
+    from app.services import payment_service, terms
+
+    client, db, owner, _ = operator_cabinet
+    room = await directory_service.create_premises(db, landlord_id=owner, label="Секция")
+    tenant = await directory_service.create_tenant(
+        db, landlord_id=owner, name="Арендатор", type=OrgType.ooo, inn="1234567890",
+    )
+    await db.flush()
+    jan, feb = date(2025, 1, 1), date(2025, 2, 1)
+    lease = await directory_service.create_lease(
+        db, tenant_id=tenant.id, premises_id=room.id, contract_no="H-25", payment_day=7,
+        contract_date=jan, end_date=date(2025, 3, 31), rent_amount=Decimal("1000"),
+    )
+    first = await billing_service.create_rent_charge(db, lease, jan)
+    await db.flush()
+    terms.record(db, owner, f"day/{lease.id}", 31, feb)
+    await billing_service.create_rent_charge(db, lease, feb)
+    await db.flush()
+    for day, amount in [(date(2025, 1, 9), "400"), (date(2025, 2, 3), "250")]:
+        await payment_service.pay_charge(db, first, Decimal(amount), confirmed_by_id=None, today=day)
+        await db.flush()
+    await directory_service.end_expired_leases(db, [lease], date(2025, 4, 1))
+    await db.commit()
+
+    link = f"/app/finance/contracts/{lease.id}"
+    january = await (await client.get(link + "?month=2025-01")).text()
+    assert "Начисления за 01.2025" in january and "07.01.2025" in january
+    assert "09.01.2025 · 400.00 ₽" in january and "03.02.2025 · 250.00 ₽" in january
+    assert 'data-label="Остаток, ₽">350' in january and 'name="month" value="2025-01"' in january
+    assert "Оплатить месяц" not in january and "Записать оплату" in january
+    february = await (await client.get(link + "?month=2025-02")).text()
+    assert "Начисления за 02.2025" in february and "28.02.2025" in february
+    assert "09.01.2025" not in february and "03.02.2025" not in february
+    assert "Начисления за 02.2025" in await (await client.get(link)).text()
+    march = await (await client.get(link + "?month=2025-03")).text()
+    assert "31.03.2025" in march and "За 03.2025 начислений нет" in march
+    for url in ("/app/directory", "/app/finance/contracts"):
+        history = await (await client.get(url + "?month=2025-01")).text()
+        assert "Даты оплаты 09.01.2025, 03.02.2025" in history
+        assert "Оплачено 650.00 ₽" in history and "Срок оплаты 07.01.2025" in history
+        assert 'name="rent"' not in history
+    assert "H-25" not in await (await client.get("/app/finance/contracts?month=2025-04")).text()

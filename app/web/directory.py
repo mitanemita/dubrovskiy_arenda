@@ -16,7 +16,7 @@ from app.web import context as ctx, revisions
 from app.services import terms
 from app.web.finance import form_error, today
 from app.web.pages import alphabetical, e, page
-from app.web.payments import amount
+from app.web.payments import amount, selected_month
 
 TITLES = {"premises": "Помещение", "tenants": "Арендатор", "leases": "Договор", "meters": "Счётчик",
           "landlord": "Реквизиты арендодателя"}
@@ -182,7 +182,14 @@ async def edit(request):
                 fields_html += text_fields({"contract_no": "Номер договора"}, {})
                 fields_html += '<label>Дата договора<input type="date" name="contract_date" max="9999-12-31" required></label>'
             else:
-                fields_html += f'<p><a href="/app/finance/contracts/{obj.id}">Начисления и оплаты по договору</a></p>'
+                suffix = ""
+                if request.query.get("month"):
+                    try:
+                        period = selected_month(request.query["month"])
+                    except ValueError as exc:
+                        return form_error(str(exc))
+                    suffix = f"?month={period:%Y-%m}"
+                fields_html += f'<p><a href="/app/finance/contracts/{obj.id}{suffix}">Начисления и оплаты по договору</a></p>'
             fields_html += lease_term_field(obj)
         else:
             choices = {"": "Выберите помещение", **{p.id: service.premises_title(p) for p in premises}}
