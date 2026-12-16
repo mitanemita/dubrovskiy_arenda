@@ -7,11 +7,11 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import ChargeStatus, ChargeType, LeaseStatus, NotifChannel
-from app.db.models import Charge, Landlord, Lease, Tenant
+from app.db.models import Charge, Landlord, Lease, Notification, Tenant
 from app.domain import billing
 from app.domain.allocation import charge_status
 from app.services import (
@@ -33,17 +33,27 @@ async def generate_fixed_expenses(session: AsyncSession, today: date) -> dict:
     return {"fixed_expenses": created}
 
 
-async def _active_leases(session: AsyncSession, today: date) -> list[tuple[Lease, int]]:
+async def _active_leases(session: AsyncSession, today: date, *, monthly=False, new_only=False) -> list[tuple[Lease, int]]:
     """Активные договоры вместе с landlord_id (через арендатора)."""
-    result = await session.execute(
+    start = func.coalesce(Lease.start_date, Lease.contract_date)
+    cutoff = today.replace(day=1) if monthly else today
+    query = (
         select(Lease, Tenant.landlord_id)
         .join(Tenant, Tenant.id == Lease.tenant_id)
-        .where(Lease.status == LeaseStatus.active, or_(Lease.end_date.is_(None), Lease.end_date >= today))
+        .where(Lease.status == LeaseStatus.active, start <= today,
+               or_(Lease.end_date.is_(None), Lease.end_date >= cutoff))
+        .order_by(Lease.id).with_for_update(of=Lease, key_share=True)
+        .execution_options(populate_existing=True)
     )
-    return [(row[0], row[1]) for row in result.all()]
+    if new_only:
+        query = query.where(~select(Charge.id).where(
+            Charge.lease_id == Lease.id, Charge.period == cutoff, Charge.type == ChargeType.rent
+        ).exists())
+    await session.flush()
+    return list((await session.execute(query)).tuples())
 
 
-async def generate_period_charges(session: AsyncSession, today: date) -> dict:
+async def generate_period_charges(session: AsyncSession, today: date, *, new_only=False) -> dict:
     """Начало периода: создать начисления по активным договорам.
 
     Аренда создаётся всегда; электричество — если есть показания, иначе арендодателю
@@ -52,7 +62,8 @@ async def generate_period_charges(session: AsyncSession, today: date) -> dict:
     period = billing_service.period_start(today)
     stats = {"rent": 0, "electricity": 0, "missing_readings": 0}
 
-    for lease, landlord_id in await _active_leases(session, today):
+    await session.execute(select(func.pg_advisory_xact_lock(72401, 1)))
+    for lease, landlord_id in await _active_leases(session, today, monthly=True, new_only=new_only):
         rent = await billing_service.create_rent_charge(session, lease, period)
         if rent.status == ChargeStatus.draft:
             rent.status = ChargeStatus.issued
@@ -64,17 +75,22 @@ async def generate_period_charges(session: AsyncSession, today: date) -> dict:
                 elec.status = ChargeStatus.issued
             stats["electricity"] += 1
         elif await billing_service.readings_missing(session, lease, period):
+            if await session.scalar(select(Notification.id).where(
+                Notification.related_lease_id == lease.id, Notification.type == "missing_readings",
+                Notification.body.contains(f"за {period:%m.%Y} ")
+            )):
+                continue
             stats["missing_readings"] += 1
             await notification_service.enqueue(
                 session,
                 landlord_id=landlord_id,
                 channel=NotifChannel.telegram,
-                type="missing_readings",
+                type="missing_readings", related_lease_id=lease.id,
                 subject="Нет показаний счётчика",
                 body=(
                     f"По договору №{lease.contract_no} за {period.strftime('%m.%Y')} "
                     f"нет показаний электросчётчика — электричество не начислено. "
-                    f"Внесите показания через бота: начисление появится сразу."
+                    f"Внесите показания в кабинете: начисление появится сразу."
                 ),
             )
 
@@ -177,8 +193,9 @@ async def process_lease_ends(session: AsyncSession, today: date) -> dict:
 
 async def run_daily(session: AsyncSession, today: date) -> dict:
     """Ежедневно: напоминания по задачам и просрочка (пересчёт пени + статус overdue)."""
+    await session.execute(select(func.pg_advisory_xact_lock(72401, 1)))
     stats = {"overdue": 0, "task_reminders": 0}
-    stats.update(await process_lease_ends(session, today))
+    await session.flush()
     stats["task_reminders"] = await generate_task_reminders(session, today)
 
     for lease, _landlord_id in await _active_leases(session, today):
@@ -191,4 +208,5 @@ async def run_daily(session: AsyncSession, today: date) -> dict:
                 await _mark_overdue(session, lease.id, period, today)
                 stats["overdue"] += 1
 
+    stats.update(await process_lease_ends(session, today))
     return stats

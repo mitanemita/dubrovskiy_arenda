@@ -135,3 +135,34 @@ async def test_lease_end_reminder_and_history_boundary(session, env):
     assert lease.status == LeaseStatus.ended
     assert not (await session.get(Premises, lease.premises_id)).is_occupied
     assert (await jobs.generate_period_charges(session, date(2026, 6, 1)))["rent"] == 0
+
+
+async def test_resume_across_leap_month_and_skip_future(session, env):
+    from app.scheduler.runner import catch_up
+
+    env["lease"].start_date = date(2028, 2, 29)
+    env["lease"].payment_day = 31
+    await catch_up(session, date(2028, 1, 16))
+    assert await session.scalar(select(Charge.id)) is None
+    await session.commit()
+    await catch_up(session, date(2028, 3, 5))
+    await session.commit()
+    assert await catch_up(session, date(2028, 3, 5)) == {}
+    assert list(await session.scalars(select(Charge.due_date).order_by(Charge.period))) == [
+        date(2028, 2, 29), date(2028, 3, 31)
+    ]
+    assert len(await _notif_types(session)) == 2
+
+
+async def test_parallel_recovery_and_rollback(session, env, postgres_engine):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.scheduler.runner import catch_up
+
+    await session.commit()
+    day = date(2026, 3, 15)
+    await catch_up(session, day)
+    async with async_sessionmaker(postgres_engine)() as other:
+        assert await catch_up(other, day) == {"busy": True}
+    await session.rollback()
+    assert "daily" in await catch_up(session, day)
+    assert len((await session.scalars(select(Charge))).all()) == 1

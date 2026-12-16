@@ -524,3 +524,10 @@ class WebSession(Base):
     employee_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     digest: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SchedulerCheckpoint(Base):
+    __tablename__ = "scheduler_checkpoints"
+
+    job: Mapped[str] = mapped_column(String(32), primary_key=True)
+    completed: Mapped[date] = mapped_column(Date)
