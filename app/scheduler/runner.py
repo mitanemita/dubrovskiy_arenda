@@ -11,6 +11,8 @@ from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.db.base import async_session_factory
+from app.db.models import Landlord
+from app.services import terms
 from app.db.models import SchedulerCheckpoint
 from app.scheduler import jobs
 from app.services.retention import cleanup
@@ -35,6 +37,9 @@ async def catch_up(session, today, *, daily=True, one_month=False):
         cutoff = min(today, start.replace(day=calendar.monthrange(start.year, start.month)[1]))
         stats[str(start)] = await jobs.generate_period_charges(session, cutoff)
         stats[str(start)].update(await jobs.generate_fixed_expenses(session, start))
+        if one_month and start < today.replace(day=1):
+            for owner in await session.scalars(select(Landlord.id)):
+                await terms.notify(session, owner, start, "Восстановлен пропущенный месяц. Сверьте начисления и расходы.")
         monthly.completed = start
         if one_month and start < today.replace(day=1):
             stats["more"] = True

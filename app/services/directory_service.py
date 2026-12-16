@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import LeaseStatus, OrgType
 from app.db.models import Charge, Landlord, Lease, Meter, MeterReading, Payment, Premises, PropertySite, Tenant
+from app.services import terms
+from app.domain.money import stored_amount
 from app.services.notification_service import close_lease_reminders
 
 # Реквизиты арендодателя, правимые через бота: поле -> (подпись, тип валидации)
@@ -317,6 +319,7 @@ async def create_lease(
     contract_no = contract_no.strip()
     if not contract_no:
         raise ValueError("Номер договора не может быть пустым.")
+    rent_amount = stored_amount(rent_amount)
     if rent_amount <= 0:
         raise ValueError("Сумма аренды должна быть больше нуля.")
     if not 1 <= payment_day <= 31:
@@ -334,8 +337,9 @@ async def create_lease(
         status=LeaseStatus.active,
     )
     session.add(lease)
-    # Привязка арендатора к помещению -> помещение занято.
     await session.flush()
+    owner = await session.scalar(select(Tenant.landlord_id).where(Tenant.id == tenant_id))
+    terms.record(session, owner, f"rent/{lease.id}", rent_amount, contract_date)
     premises = await session.get(Premises, premises_id, with_for_update={"key_share": True})
     if premises is not None:
         premises.is_occupied = True
@@ -398,9 +402,13 @@ async def update_lease(
     if premises_id is not None:
         await _check_owner(session, lease.tenant_id, premises_id)
     if rent_amount is not None:
-        if rent_amount <= 0:
+        rent_amount = stored_amount(rent_amount)
+        if not rent_amount:
             raise ValueError("Сумма аренды должна быть больше нуля.")
-        lease.rent_amount = rent_amount
+        if lease.rent_amount != rent_amount:
+            owner = await session.scalar(select(Tenant.landlord_id).where(Tenant.id == lease.tenant_id))
+            terms.record(session, owner, f"rent/{lease.id}", rent_amount)
+            lease.rent_amount = rent_amount
     if payment_day is not None:
         if not 1 <= payment_day <= 31:
             raise ValueError("День оплаты должен быть в диапазоне 1..31.")
@@ -604,6 +612,9 @@ async def create_meter(
         coefficient=coefficient,
     )
     session.add(meter)
+    await session.flush()
+    owner = await session.scalar(select(Premises.landlord_id).where(Premises.id == premises_id))
+    terms.record(session, owner, f"meter/{meter.id}", coefficient if coefficient is not None else "default")
     return meter
 
 

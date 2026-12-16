@@ -7,8 +7,8 @@ from aiohttp import web
 from sqlalchemy import select
 
 from app.db.enums import ChargeType, LeaseStatus
-from app.db.models import Charge, Expense, Lease, Premises, Tenant
-from app.services import adjustment_service, billing_service, payment_service
+from app.db.models import FinancialTerm, Charge, Expense, Lease, Premises, Tenant
+from app.services import adjustment_service, billing_service, payment_service, terms
 from app.web import context as ctx
 from app.web.finance import EXPENSES, REFERENCE_FIELD, claim_submission, form_error, today
 from app.web.pages import alphabetical, e, page
@@ -64,7 +64,7 @@ async def estimate_period(db, lease, period, charges):
     balance = debt_total(charges)
     kinds = {item.type for item in charges}
     if ChargeType.rent not in kinds:
-        rent = lease.rent_amount
+        rent = await terms.rent(db, await billing_service._landlord_id_for_lease(db, lease), lease, period)
         balance += rent
     if ChargeType.electricity not in kinds:
         balance += await billing_service.electricity_total(db, lease, period) or Decimal(0)
@@ -90,16 +90,26 @@ async def contract_index(request):
         rent_by_lease.setdefault(charge.lease_id, []).append(charge)
     items = []
     current_day = today()
+    prices = {}
+    history = await db.execute(select(FinancialTerm.key, FinancialTerm.effective, FinancialTerm.value)
+        .where(FinancialTerm.landlord_id == request[ctx.landlord], FinancialTerm.key.like("rent/%"))
+        .order_by(FinancialTerm.effective, FinancialTerm.id))
+    for key, effective, value in history:
+        prices.setdefault(key, None)
+        if effective <= period:
+            prices[key] = Decimal(value)
     for lease, name, premises in leases:
         current = rent_by_lease.get(lease.id)
-        outstanding = debt_total(current) if current else lease.rent_amount
+        outstanding = debt_total(current) if current else prices.get(f"rent/{lease.id}", lease.rent_amount)
         eligible = can_pay(lease, period, current_day)
         select_rent = ""
-        if eligible and outstanding > 0:
+        if eligible and outstanding is not None and outstanding > 0:
             select_rent = (f'<input type="checkbox" name="rent" form="rent-selection" value="{lease.id}:{outstanding}" '
                            f'data-cents="{int(outstanding * 100)}" aria-label="Отметить аренду: {e(name)}, договор {e(lease.contract_no)}">')
-        display = f'Остаток аренды {outstanding:,.2f} ₽'.replace(",", " ") if eligible and outstanding > 0 else (
+        display = f'Остаток аренды {outstanding:,.2f} ₽'.replace(",", " ") if eligible and outstanding is not None and outstanding > 0 else (
             "Аренда закрыта" if eligible else "Вне срока договора")
+        if eligible and outstanding is None:
+            display = "Сверьте ставку аренды"
         path = f"/app/finance/contracts/{lease.id}?month={period:%Y-%m}"
         items.append(f"""<article class="list-item" data-search-item>
 <span>{select_rent}</span><details id="lease-{lease.id}" data-payment-panel="{path}">
@@ -172,12 +182,22 @@ async def contract(request):
     month_form = f'<form method="get" action="{action}"><label>Месяц<input type="month" name="month" value="{period:%Y-%m}" required></label><button>Показать</button></form>'
     choices = ""
     if active:
-        balance, rent = await estimate_period(db, lease, period, charges)
+        try:
+            balance, rent = await estimate_period(db, lease, period, charges)
+        except terms.ReviewRequired as exc:
+            choices = f'<p class="panel" role="alert">{e(exc)} Проверьте договор и показания.</p>'
+            balance = Decimal(0)
+            rent = debt_total(charges, ChargeType.rent)
+            if not any(c.type == ChargeType.rent for c in charges):
+                try:
+                    rent = await terms.rent(db, request[ctx.landlord], lease, period)
+                except terms.ReviewRequired:
+                    rent = Decimal(0)
         month_buttons = '<button name="operation" value="period">Оплатить месяц</button>'
         rent_button = '<button name="operation" value="rent">Оплатить только аренду</button>'
         arbitrary = '<button name="operation" value="arbitrary">Записать поступление по договору</button>'
         electricity = '<button name="operation" value="electricity">Записать оплату электричества</button>'
-        choices = f"""<section class="panel"><h2>Поступления</h2><div class="grid">
+        choices += f"""<section class="panel"><h2>Поступления</h2><div class="grid">
 {payment_form(request, action, period, month_buttons, expected=balance)}
 {payment_form(request, action, period, rent_button, expected=rent, description="К оплате за аренду")}
 {payment_form(request, action, period, electricity)}

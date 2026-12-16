@@ -228,6 +228,8 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         assert correction.status == 303
         assert (await session.scalar(select(Adjustment))).reason == "Уточнение"
         assert (await client.post("/app/settings/reset", headers=headers, data={})).status == 403
+        assert (await client.post("/app/settings", headers=headers, data={})).status == 403
+        assert (await client.post("/app/directory/landlord/new", headers=headers, data={})).status == 403
 
         tasks = [Task(landlord_id=owner_id, title=title, due_date=date(2027, 1, 25)) for title in ("Одна", "Две")]
         session.add_all(tasks)
@@ -1025,3 +1027,68 @@ async def test_login_http_limit(operator_cabinet):
         assert (await client.post("/app/login", data={"access_key": "invalid"})).status == 200
     limited = await client.post("/app/login", headers={"X-Forwarded-For": "192.0.2.1"})
     assert limited.status == 429 and limited.headers["Retry-After"] == "60"
+
+
+async def test_external_reference_across_forms(operator_cabinet):
+    client, db, _, _ = operator_cabinet
+    route = "/app/finance/receipt"
+    async def submit(reference):
+        html = await (await client.get("/app/finance")).text()
+        return await client.post(route, data={"month": "2026-03", "amount": "50", "external_id": reference,
+                                              "submission": submission_key(html, route)}, allow_redirects=False)
+    assert (await submit("bank:A-1")).status == 303
+    assert (await submit(" bank:A-1 ")).status == 422
+    assert (await submit("bank:A-2")).status == 303
+    assert (await submit("")).status == (await submit("")).status == 303
+    assert len((await db.scalars(select(StandaloneReceipt))).all()) == 4
+
+
+async def test_stale_tenant_and_settings_forms(operator_cabinet):
+    client, db, owner, _ = operator_cabinet
+    tenant = await directory_service.create_tenant(db, landlord_id=owner, name="Initial",
+                                                   type=OrgType.ooo, inn="0123456789")
+    await db.commit()
+    path = f"/app/directory/tenants/{tenant.id}"
+    form = {"revision": await current_revision(client, path), "name": "Current", "inn": tenant.inn}
+    assert (await client.post(path, data=form, allow_redirects=False)).status == 303
+    assert (await client.post(path, data={**form, "name": "Stale"})).status == 409
+    assert (await client.post(path, data={"name": "Stale"})).status == 409
+    await db.refresh(tenant)
+    assert tenant.name == "Current"
+    path = "/app/settings"
+    form = {key: "1" for key in server.settings.EDITABLE}
+    form.update(revision=await current_revision(client, path), penalty_enabled="0")
+    assert (await client.post(path, data=form, allow_redirects=False)).status == 303
+    assert (await client.post(path, data=form, allow_redirects=False)).status == 409
+
+
+async def test_review_visible_in_finance(operator_cabinet):
+    from app.services import terms
+    client, db, owner, other = operator_cabinet
+    await terms.notify(db, owner, date(2026, 1, 1), "Общий счётчик")
+    await terms.notify(db, other, date(2026, 1, 1), "Другой оператор")
+    await db.commit()
+    body = await (await client.get("/app/finance")).text()
+    assert "Общий счётчик" in body and "Другой оператор" not in body
+
+
+async def test_bank_reference_race(operator_cabinet, postgres_engine):
+    from app.web import context as ctx
+    from app.web.finance import claim_submission
+    from app.db.models import FinanceSubmission
+
+    _, _, owner, _ = operator_cabinet
+    factory = async_sessionmaker(postgres_engine)
+
+    async def attempt(nonce):
+        async with factory.begin() as db:
+            request = {ctx.db: db, ctx.landlord: owner, ctx.valid_submission: lambda token: token == nonce}
+            try:
+                await claim_submission(request, {"submission": nonce, "external_id": "bank:42"}, incoming=True)
+            except ValueError:
+                return False
+            return True
+
+    assert sum(await asyncio.gather(attempt("a"), attempt("b"))) == 1
+    async with factory() as db:
+        assert len((await db.scalars(select(FinanceSubmission))).all()) == 1

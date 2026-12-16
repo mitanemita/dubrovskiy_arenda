@@ -16,8 +16,8 @@ async def env(session):
     landlord = Landlord(name="ИП Иванов", type=OrgType.ip, inn="710000000000", tax_mode=TaxMode.ausn)
     session.add(landlord)
     await session.flush()
-    await settings_service.ensure_defaults(session, landlord.id)
-    await settings_service.set_setting(session, landlord.id, "electricity_coeff", "1.0")
+    await settings_service.ensure_defaults(session, landlord.id, effective=date(2026, 1, 1))
+    await settings_service.set_setting(session, landlord.id, "electricity_coeff", "1.0", effective=date(2026, 1, 1))
 
     premises = Premises(landlord_id=landlord.id, label="Склад №3")
     session.add(premises)
@@ -68,7 +68,7 @@ async def test_generate_period_charges_missing_readings(session, env):
 
 
 async def test_overdue_creates_penalty(session, env):
-    await settings_service.set_setting(session, env["landlord"].id, "penalty_enabled", "1")
+    await settings_service.set_setting(session, env["landlord"].id, "penalty_enabled", "1", effective=date(2026, 1, 1))
     session.add(MeterReading(meter_id=env["meter"].id, period=date(2026, 4, 1),
                              prev_value=Decimal("15230"), curr_value=Decimal("15350"), consumption=Decimal("120")))
     await session.flush()
@@ -93,7 +93,7 @@ async def test_overdue_creates_penalty(session, env):
 
 
 async def test_penalty_recalculated_daily(session, env):
-    await settings_service.set_setting(session, env["landlord"].id, "penalty_enabled", "1")
+    await settings_service.set_setting(session, env["landlord"].id, "penalty_enabled", "1", effective=date(2026, 1, 1))
     await jobs.generate_period_charges(session, date(2026, 4, 1))
     await session.flush()
 
@@ -166,3 +166,26 @@ async def test_parallel_recovery_and_rollback(session, env, postgres_engine):
     await session.rollback()
     assert "daily" in await catch_up(session, day)
     assert len((await session.scalars(select(Charge))).all()) == 1
+
+
+async def test_resume_month_by_month_after_disconnect(session, env, postgres_engine):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.db.models import SchedulerCheckpoint
+    from app.scheduler.runner import catch_up
+
+    await catch_up(session, date(2026, 1, 2))
+    await session.commit()
+    factory = async_sessionmaker(postgres_engine, autoflush=False)
+    today = date(2026, 5, 2)
+    async with factory() as db:
+        assert (await catch_up(db, today, one_month=True))["more"]
+        await db.flush()
+        await db.invalidate()  # drop the live connection before commit
+    for month in range(2, 6):
+        async with factory.begin() as db:
+            await catch_up(db, today, one_month=True)
+        async with factory() as check:
+            assert (await check.get(SchedulerCheckpoint, "monthly")).completed == date(2026, month, 1)
+    async with factory.begin() as db:
+        assert await catch_up(db, today, one_month=True) == {}
+        assert len((await db.scalars(select(Charge))).all()) == 5

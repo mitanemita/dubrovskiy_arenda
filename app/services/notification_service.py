@@ -16,7 +16,7 @@ CABINET_NOTICE_TYPES = {TASK_NOTIF_TYPE, LEASE_NOTIF_TYPE}
 
 
 def cabinet_notice():
-    return or_(Notification.type == TASK_NOTIF_TYPE,
+    return or_(Notification.type.in_([TASK_NOTIF_TYPE, "finance_review"]),
                and_(Notification.type == LEASE_NOTIF_TYPE, Notification.related_lease_id.is_not(None)))
 
 

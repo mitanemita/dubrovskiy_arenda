@@ -65,3 +65,85 @@ def test_login_window(monkeypatch):
     assert limit.allow("b")
     monkeypatch.setattr("app.web.auth.monotonic", lambda: 70)
     assert limit.allow("a")
+
+
+async def test_concurrent_rotation_and_emergency_revocation(session, postgres_engine):
+    import asyncio
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.scripts.revoke_access import revoke_all
+    from app.web.keys import issue_key, key_owner, digest_key
+
+    factory = async_sessionmaker(postgres_engine)
+    async def issue():
+        async with factory.begin() as db:
+            return await Auth().open_session(db, 111)
+
+    tokens = await asyncio.gather(issue(), issue())
+    assert [await Auth().user(session, token) for token in tokens].count(111) == 1
+    key = await issue_key(session, 111)
+    await revoke_all(session)
+    await session.commit()
+    assert await key_owner(session, digest_key(key)) is None
+    assert all(value is None for value in [await Auth().user(session, token) for token in tokens])
+
+
+def test_forwarding_trust():
+    from types import SimpleNamespace
+    from app.web.auth import client_ip
+
+    request = SimpleNamespace(remote="192.0.2.1", headers={"X-Real-IP":"192.0.2.2", "X-Forwarded-For":"192.0.2.3"})
+    assert client_ip(request, set()) == "192.0.2.1"
+    trusted = {request.remote}
+    limit = LoginLimit()
+    for _ in range(30):
+        assert limit.allow(client_ip(request, trusted))
+    assert not limit.allow(client_ip(request, trusted))
+    request.headers["X-Real-IP"] = "192.0.2.4"
+    assert limit.allow(client_ip(request, trusted))
+
+
+async def test_retention_keeps_bank_references_and_rejects_old_forms(session, monkeypatch):
+    from datetime import timedelta
+    from app.db.enums import OrgType
+    from app.db.models import FinanceSubmission, Landlord, WebAccessKey
+    from app.services.retention import cleanup
+    from app.web.keys import issue_key
+
+    owner = Landlord(name="test", type=OrgType.ooo, inn="0000000000")
+    session.add(owner)
+    await session.flush()
+    old = datetime.now(UTC) - timedelta(days=100)
+    monkeypatch.setattr("app.web.auth.time", lambda: old.timestamp())
+    forms = Submissions("test")
+    token = forms.begin("s", "/receipt")
+    session.add_all([FinanceSubmission(token=token, landlord_id=owner.id, created_at=old),
+                     FinanceSubmission(token="bank", landlord_id=owner.id, created_at=old, external_digest="a"*64)])
+    await issue_key(session, 1)
+    (await session.get(WebAccessKey, 1)).expires_at = old
+    await Auth().open_session(session, 1)
+    (await session.get(WebSession, 1)).expires_at = old
+    await session.flush()
+    assert await cleanup(session) == {"finance_submissions": 1, "web_sessions": 1, "web_access_keys": 1}
+    assert await session.get(FinanceSubmission, "bank")
+    monkeypatch.setattr("app.web.auth.time", lambda: datetime.now(UTC).timestamp())
+    assert not forms.valid("s", token, "/receipt")
+
+
+async def test_disabled_account_loses_access(session, postgres_engine, monkeypatch):
+    from app.bot import access
+    from app.db.models import Landlord, User
+    from app.db.enums import OrgType, UserRole
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    owner = Landlord(name="test", type=OrgType.ooo, inn="0000000000")
+    session.add(owner)
+    await session.flush()
+    person = User(tg_id=935013, landlord_id=owner.id, role=UserRole.accountant)
+    session.add(person)
+    await session.commit()
+    monkeypatch.setattr(access, "async_session_factory", async_sessionmaker(postgres_engine))
+    assert await access.is_allowed(935013)
+    assert not await access.is_admin(session, 935013)
+    person.is_active = False
+    await session.commit()
+    assert not await access.is_allowed(935013)
+    assert await access.landlord_id(session, 935013) is None

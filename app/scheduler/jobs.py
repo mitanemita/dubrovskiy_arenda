@@ -20,6 +20,7 @@ from app.services import (
     expense_service,
     notification_service,
     task_service,
+    terms,
 )
 from app.services.task_service import due_color_icon
 
@@ -64,12 +65,20 @@ async def generate_period_charges(session: AsyncSession, today: date, *, new_onl
 
     await session.execute(select(func.pg_advisory_xact_lock(72401, 1)))
     for lease, landlord_id in await _active_leases(session, today, monthly=True, new_only=new_only):
-        rent = await billing_service.create_rent_charge(session, lease, period)
+        try:
+            rent = await billing_service.create_rent_charge(session, lease, period)
+        except terms.ReviewRequired as exc:
+            await terms.notify(session, landlord_id, period, "Аренда. " + str(exc), lease)
+            continue
         if rent.status == ChargeStatus.draft:
             rent.status = ChargeStatus.issued
         stats["rent"] += 1
 
-        elec = await billing_service.create_electricity_charge(session, lease, period)
+        try:
+            elec = await billing_service.create_electricity_charge(session, lease, period)
+        except terms.ReviewRequired as exc:
+            await terms.notify(session, landlord_id, period, "Электричество. " + str(exc), lease)
+            continue
         if elec is not None:
             if elec.status == ChargeStatus.draft:
                 elec.status = ChargeStatus.issued
@@ -203,7 +212,10 @@ async def run_daily(session: AsyncSession, today: date) -> dict:
             outstanding = await billing_service.outstanding_principal(session, lease.id, period)
             if outstanding <= 0:
                 continue
-            if today > billing.payment_due_date(period, lease.payment_day):
+            due = await session.scalar(select(func.min(Charge.due_date)).where(
+                Charge.lease_id == lease.id, Charge.period == period, Charge.amount > Charge.paid_amount,
+                Charge.type.in_([ChargeType.rent, ChargeType.electricity])))
+            if today > (due or billing.payment_due_date(period, lease.payment_day)):
                 await billing_service.upsert_penalty_charge(session, lease, period, today)
                 await _mark_overdue(session, lease.id, period, today)
                 stats["overdue"] += 1

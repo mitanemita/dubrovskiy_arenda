@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.enums import ExpenseCategory, ExpenseMode
 from app.db.models import Expense, Landlord
 from app.domain.money import stored_amount
-from app.services import settings_service
+from app.services import terms
 from app.services.billing_service import period_start
 
 # Соответствие «фиксированная категория -> ключ настройки с суммой»
@@ -72,7 +72,11 @@ async def generate_fixed_expenses(session: AsyncSession, landlord_id: int, today
     await session.execute(select(Landlord.id).where(Landlord.id == landlord_id).with_for_update(key_share=True))
     created = 0
     for category, setting_key in _FIXED_SETTINGS.items():
-        amount = stored_amount(await settings_service.get_decimal(session, landlord_id, setting_key))
+        try:
+            amount = stored_amount(Decimal(await terms.lookup(session, landlord_id, setting_key, period)))
+        except ValueError:
+            await terms.notify(session, landlord_id, period, "Не подтверждены суммы постоянных расходов.")
+            continue
         if amount <= 0:
             continue
         if await _auto_expense_exists(session, landlord_id, category, period):

@@ -28,7 +28,7 @@ async def env(session):
     landlord = Landlord(name="ИП Иванов", type=OrgType.ip, inn="710000000000", tax_mode=TaxMode.ausn)
     session.add(landlord)
     await session.flush()
-    await settings_service.ensure_defaults(session, landlord.id)
+    await settings_service.ensure_defaults(session, landlord.id, effective=date(2026, 1, 1))
     premises = Premises(landlord_id=landlord.id, label="Склад")
     session.add(premises)
     await session.flush()
@@ -54,8 +54,8 @@ async def test_add_manual_expense(session, env):
 
 
 async def test_generate_fixed_expenses_idempotent(session, env):
-    await settings_service.set_setting(session, env["landlord"].id, "server_cost", "3000")
-    await settings_service.set_setting(session, env["landlord"].id, "salary_cost", "40000")
+    await settings_service.set_setting(session, env["landlord"].id, "server_cost", "3000", effective=date(2026, 1, 1))
+    await settings_service.set_setting(session, env["landlord"].id, "salary_cost", "40000", effective=date(2026, 1, 1))
     await session.flush()
 
     created = await expense_service.generate_fixed_expenses(session, env["landlord"].id, date(2026, 4, 1))

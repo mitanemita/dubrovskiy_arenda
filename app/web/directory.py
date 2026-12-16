@@ -13,6 +13,7 @@ from app.db.models import Landlord, Lease, Meter, Premises, PropertySite, Tenant
 from app.services import directory_service as service
 from app.services import karta_service, technical_seed
 from app.web import context as ctx, revisions
+from app.services import terms
 from app.web.finance import form_error, today
 from app.web.pages import alphabetical, e, page
 from app.web.payments import amount
@@ -192,6 +193,9 @@ async def edit(request):
                 fields_html = select_field("premises_id", "Помещение", choices)
             fields_html += text_fields({"serial_no": "Серийный номер", "label": "Название (необязательно)", "coefficient": "Коэффициент"},
                                        {key: getattr(obj, key, "") for key in ("serial_no", "label", "coefficient")}, required=())
+    if kind == "landlord" and not request[ctx.is_admin]:
+        return page(TITLES[kind], '<p>Изменение доступно администратору.</p>'
+                    + '<fieldset disabled>' + fields_html + '</fieldset>', signed_in=True)
     action = f"/app/directory/{kind}/{record_id or 'new'}"
     delete = ""
     if kind == "leases" and obj:
@@ -317,6 +321,8 @@ async def save(request):
                 if obj:
                     if obj.premises_id != premises.id:
                         raise ValueError("У существующего счётчика нельзя изменить помещение.")
+                    if obj.coefficient != coeff:
+                        terms.record(db, landlord, f"meter/{obj.id}", coeff if coeff is not None else "default")
                     obj.serial_no, obj.label, obj.coefficient = serial, label, coeff
                 else:
                     await service.create_meter(db, premises_id=premises.id, serial_no=serial, label=label, coefficient=coeff)

@@ -8,6 +8,9 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from aiohttp import web
+from sqlalchemy import select
+from app.db.models import Notification
+from app.db.enums import NotifStatus
 
 from app.config import get_settings
 from app.db.base import async_session_factory
@@ -115,6 +118,13 @@ async def finance(request):
     ]
     blocks = "".join(f'<details class="panel" open><summary>{title}</summary>{table(head, rows)}</details>'
                      for title, head, rows in reports)
+    reviews = await db.scalars(select(Notification).where(
+        Notification.landlord_id == landlord, Notification.type == "finance_review",
+        Notification.status == NotifStatus.queued).order_by(Notification.id.desc()).limit(20))
+    notices = "".join(f'<li>{e(row.subject)} · {e(row.body)}</li>' for row in reviews)
+    if notices:
+        blocks = (f'<section class="panel"><h2>Требуется сверка</h2><ul>{notices}</ul>'
+                  '<a href="/app/tasks/inbox">Проверить уведомления</a></section>') + blocks
     if expenses:
         links = "".join(f'<li><a href="/app/finance/correct/expense/{x.id}">{finance_forms.EXPENSES[x.category]} · {x.amount} ₽</a></li>' for x in expenses)
         blocks += f'<section class="panel"><h2>Корректировки расходов</h2><ul>{links}</ul></section>'
@@ -381,7 +391,7 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
                     request[ctx.db], request[ctx.landlord] = db, landlord
                     request[ctx.new_submission] = lambda purpose="": submissions.begin(token, purpose)
                     request[ctx.valid_submission] = lambda key: submissions.valid(token, key, request.path)
-                    if request.path.startswith("/app/settings"):
+                    if request.path.startswith(("/app/settings", "/app/directory/landlord/")):
                         request[ctx.is_admin] = await is_admin(db, employee_id)
                         if request.method == "POST" and not request[ctx.is_admin]:
                             raise web.HTTPForbidden(text="Для изменения финансовых настроек нужны права администратора.")

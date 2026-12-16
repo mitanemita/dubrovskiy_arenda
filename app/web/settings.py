@@ -6,6 +6,7 @@ from aiohttp import web
 from sqlalchemy import select, func
 
 from app.db.models import FinancialTerm, Landlord
+from app.services import terms
 from app.db.seed_defaults import DEFAULT_SETTINGS
 from app.services import reset_service, settings_service
 from app.web import context as ctx, revisions
@@ -37,7 +38,8 @@ async def reset_form(request):
 
 
 async def revision(db, owner):
-    return str(await db.scalar(select(func.max(FinancialTerm.id)).where(FinancialTerm.landlord_id == owner)) or 0)
+    return str(await db.scalar(select(func.max(FinancialTerm.id)).where(FinancialTerm.landlord_id == owner,
+        FinancialTerm.key.in_([*EDITABLE, "penalty_enabled"]))) or 0)
 
 
 async def index(request):
@@ -55,7 +57,8 @@ async def index(request):
                     + '<fieldset disabled>' + ''.join(controls) + '</fieldset>'
                     + ('Пеня включена' if enabled else 'Пеня выключена'), signed_in=True)
     return page("Настройки", f"""<h1>Настройки учёта</h1><div class="stack"><section class="panel">
-<form method="post">{revisions.field(current_revision)}<div class="grid">{''.join(controls)}</div>
+<form method="post">{revisions.field(current_revision)}
+<p>Ставки и расходы действуют с {terms.month():%m.%Y}. Предыдущие месяцы не изменяются.</p><div class="grid">{''.join(controls)}</div>
 <label>Начисление пени<select name="penalty_enabled">
 <option value="0" {'' if enabled else 'selected'}>Выключено</option>
 <option value="1" {'selected' if enabled else ''}>Включено</option></select></label>
@@ -71,6 +74,8 @@ async def save(request):
         raw = str(data.get(key, "")).strip().replace(",", ".")
         if not re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,4})?", raw):
             return form_error(f"Проверьте значение «{label}».")
+        if key in {"server_cost", "salary_cost"} and Decimal(raw) >= Decimal("9999999999.995"):
+            return form_error("Слишком большая сумма расхода.")
         values[key] = str(Decimal(raw))
     penalty = data.get("penalty_enabled")
     if penalty not in {"0", "1"}:

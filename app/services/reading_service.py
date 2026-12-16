@@ -53,8 +53,11 @@ async def upsert_reading(
     if prev_value is None:
         prev_value = await _previous_curr_value(session, meter.id, period)
     if prev_value is None:
-        # Самое раннее показание счётчика — начальное: точка отсчёта, расход 0.
-        prev_value = curr_value
+        # Preserve a documented opening balance on correction of the first interval.
+        opening = await session.scalar(select(MeterReading.prev_value).where(
+            MeterReading.meter_id == meter.id, MeterReading.period == period,
+            MeterReading.prev_value != MeterReading.curr_value))
+        prev_value = opening if opening is not None else curr_value
 
     consumption = consumption_from_readings(prev_value, curr_value)
 
