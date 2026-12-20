@@ -10,6 +10,9 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
+    Index,
+    text,
     Boolean,
     Date,
     DateTime,
@@ -141,6 +144,7 @@ class Premises(TimestampMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("landlord_id", "map_contour_id", name="uq_premises_landlord_map_contour"),
+        Index("ix_premises_landlord_litera", "landlord_id", "litera"),
     )
 
     map_contour_id: Mapped[str | None] = mapped_column(String(64))
@@ -238,8 +242,8 @@ class Lease(TimestampMixin, Base):
 
     tenant: Mapped[Tenant] = relationship(back_populates="leases")
     premises: Mapped[Premises] = relationship(back_populates="leases")
-    charges: Mapped[list[Charge]] = relationship(back_populates="lease", cascade="all, delete-orphan")
-    payments: Mapped[list[Payment]] = relationship(back_populates="lease", cascade="all, delete-orphan")
+    charges: Mapped[list[Charge]] = relationship(back_populates="lease", passive_deletes="all")
+    payments: Mapped[list[Payment]] = relationship(back_populates="lease", passive_deletes="all")
 
 
 # --------------------------------------------------------------------------- #
@@ -257,7 +261,7 @@ class Meter(TimestampMixin, Base):
     coefficient: Mapped[Decimal | None] = mapped_column(Numeric(6, 4))  # напр. 0.93 (УСН)
 
     premises: Mapped[Premises] = relationship(back_populates="meters")
-    readings: Mapped[list[MeterReading]] = relationship(back_populates="meter", cascade="all, delete-orphan")
+    readings: Mapped[list[MeterReading]] = relationship(back_populates="meter", passive_deletes="all")
 
 
 class MeterReading(TimestampMixin, Base):
@@ -267,7 +271,7 @@ class MeterReading(TimestampMixin, Base):
     __table_args__ = (UniqueConstraint("meter_id", "period", name="uq_reading_meter_period"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    meter_id: Mapped[int] = mapped_column(ForeignKey("meters.id", ondelete="CASCADE"), nullable=False)
+    meter_id: Mapped[int] = mapped_column(ForeignKey("meters.id", ondelete="RESTRICT"), nullable=False)
     period: Mapped[date] = mapped_column(Date, nullable=False)  # месяц (1-е число)
     prev_value: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     curr_value: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
@@ -290,7 +294,7 @@ class Charge(TimestampMixin, Base):
     __tablename__ = "charges"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    lease_id: Mapped[int] = mapped_column(ForeignKey("leases.id", ondelete="CASCADE"), nullable=False)
+    lease_id: Mapped[int] = mapped_column(ForeignKey("leases.id", ondelete="RESTRICT"), nullable=False)
     type: Mapped[enums.ChargeType] = mapped_column(_enum(enums.ChargeType, "charge_type"), nullable=False)
     period: Mapped[date] = mapped_column(Date, nullable=False)  # месяц начисления
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
@@ -303,7 +307,7 @@ class Charge(TimestampMixin, Base):
 
     lease: Mapped[Lease] = relationship(back_populates="charges")
     allocations: Mapped[list[PaymentAllocation]] = relationship(
-        back_populates="charge", cascade="all, delete-orphan"
+        back_populates="charge", passive_deletes="all"
     )
 
 
@@ -313,7 +317,7 @@ class Payment(TimestampMixin, Base):
     __tablename__ = "payments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    lease_id: Mapped[int] = mapped_column(ForeignKey("leases.id", ondelete="CASCADE"), nullable=False)
+    lease_id: Mapped[int] = mapped_column(ForeignKey("leases.id", ondelete="RESTRICT"), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     period: Mapped[date | None] = mapped_column(Date)
     payment_date: Mapped[date | None] = mapped_column(Date)
@@ -329,7 +333,7 @@ class Payment(TimestampMixin, Base):
 
     lease: Mapped[Lease] = relationship(back_populates="payments")
     allocations: Mapped[list[PaymentAllocation]] = relationship(
-        back_populates="payment", cascade="all, delete-orphan"
+        back_populates="payment", passive_deletes="all"
     )
 
 
@@ -339,7 +343,7 @@ class StandaloneReceipt(TimestampMixin, Base):
     __tablename__ = "standalone_receipts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="RESTRICT"), nullable=False)
     period: Mapped[date] = mapped_column(Date, nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     payment_date: Mapped[date] = mapped_column(Date, nullable=False)
@@ -350,9 +354,12 @@ class FinanceSubmission(Base):
     """Форма ручного учёта, записанная в одной транзакции с операцией."""
 
     __tablename__ = "finance_submissions"
+    __table_args__ = (UniqueConstraint("landlord_id", "external_digest", name="uq_external_ref"),)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, server_default=func.now())
+    external_digest: Mapped[str | None] = mapped_column(String(64))
 
     token: Mapped[str] = mapped_column(String(32), primary_key=True)
-    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="RESTRICT"), nullable=False)
 
 
 class PaymentAllocation(Base):
@@ -362,8 +369,8 @@ class PaymentAllocation(Base):
     __table_args__ = (UniqueConstraint("payment_id", "charge_id", name="uq_alloc_payment_charge"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    payment_id: Mapped[int] = mapped_column(ForeignKey("payments.id", ondelete="CASCADE"), nullable=False)
-    charge_id: Mapped[int] = mapped_column(ForeignKey("charges.id", ondelete="CASCADE"), nullable=False)
+    payment_id: Mapped[int] = mapped_column(ForeignKey("payments.id", ondelete="RESTRICT"), nullable=False)
+    charge_id: Mapped[int] = mapped_column(ForeignKey("charges.id", ondelete="RESTRICT"), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
     payment: Mapped[Payment] = relationship(back_populates="allocations")
@@ -379,7 +386,7 @@ class Expense(TimestampMixin, Base):
     __tablename__ = "expenses"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="RESTRICT"), nullable=False)
     category: Mapped[enums.ExpenseCategory] = mapped_column(
         _enum(enums.ExpenseCategory, "expense_category"), nullable=False
     )
@@ -484,7 +491,7 @@ class Adjustment(Base):
     __tablename__ = "adjustments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="CASCADE"), nullable=False)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id", ondelete="RESTRICT"), nullable=False)
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     entity_type: Mapped[str] = mapped_column(String(32), nullable=False)  # charge/payment/expense/...
     entity_id: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -495,3 +502,55 @@ class Adjustment(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+Index("uq_charge_period", Charge.lease_id, Charge.type, Charge.period, unique=True, postgresql_where=text("type IN ('rent','electricity','penalty')"))
+
+Index("uq_auto_expense_period", Expense.landlord_id, Expense.category, Expense.period, unique=True, postgresql_where=text("mode = 'auto'"))
+
+Index("ix_charge_period_lease", Charge.period, Charge.lease_id)
+
+Index("ix_allocation_charge", PaymentAllocation.charge_id)
+
+Index("ix_payment_lease_period", Payment.lease_id, Payment.period)
+
+Index("ix_lease_premises", Lease.premises_id)
+
+Charge.__table__.append_constraint(CheckConstraint("amount >= 0 AND amount < 'NaN' AND paid_amount >= 0 AND paid_amount < 'NaN'", name="ck_charges_money"))
+
+Payment.__table__.append_constraint(CheckConstraint("amount > 0 AND amount < 'NaN'", name="ck_payments_money"))
+
+PaymentAllocation.__table__.append_constraint(CheckConstraint("amount > 0 AND amount < 'NaN'", name="ck_payment_allocations_money"))
+
+
+class WebSession(Base):
+    __tablename__ = "web_sessions"
+
+    employee_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SchedulerCheckpoint(Base):
+    __tablename__ = "scheduler_checkpoints"
+
+    job: Mapped[str] = mapped_column(String(32), primary_key=True)
+    completed: Mapped[date] = mapped_column(Date)
+
+
+class FinancialTerm(Base):
+    """Append-only observations. The latest entry for an effective month wins."""
+    __tablename__ = "financial_terms"
+    __table_args__ = (Index("ix_term_lookup", "landlord_id", "key", "effective", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    landlord_id: Mapped[int] = mapped_column(ForeignKey("landlords.id"))
+    key: Mapped[str] = mapped_column(String(64))
+    effective: Mapped[date] = mapped_column(Date)
+    value: Mapped[str] = mapped_column(Text)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+Index("ix_web_sessions_expires_at", WebSession.expires_at)
+Index("ix_web_access_keys_expires_at", WebAccessKey.expires_at)
+Expense.__table__.append_constraint(CheckConstraint("amount >= 0 AND amount < 'NaN'", name="ck_expenses_money"))
+StandaloneReceipt.__table__.append_constraint(CheckConstraint("amount > 0 AND amount < 'NaN'", name="ck_standalone_receipts_money"))

@@ -6,8 +6,9 @@ from sqlalchemy import select
 
 from app.db.enums import TaskPriority, TaskStatus
 from app.db.models import Lease, Notification, Task, Tenant
-from app.services.notification_service import cabinet_notice
 from app.services import task_service
+from app.services.notification_service import cabinet_notice
+from app.web import context as ctx, revisions
 from app.web.finance import today
 from app.web.pages import e, page
 
@@ -21,7 +22,7 @@ def task_form(task=None):
         for key, name in PRIORITIES.items()
     )
     action = f"/app/tasks/{task.id}" if task else "/app/tasks"
-    return f"""<form method="post" action="{action}" data-inline>
+    return f"""<form method="post" action="{action}" data-inline>{revisions.field(revisions.version(task))}
 <label>Название<input name="title" value="{e(task.title if task else '')}" required maxlength="500"></label>
 <label>Описание<textarea name="description" rows="3" maxlength="4000">{e(task.description if task else '')}</textarea></label>
 <div class="grid"><label>Исполнитель<input name="assignee" value="{e(task.assignee if task else '')}" maxlength="64"></label>
@@ -33,7 +34,7 @@ def task_form(task=None):
 def render_tasks(items, *, done: bool, unread: int):
     rows = []
     for task in items:
-        check = (f'<input type="checkbox" name="task" form="task-selection" value="{task.id}" '
+        check = (f'<input type="checkbox" name="task" form="task-selection" value="{task.id}:{revisions.version(task)}" '
                  f'aria-label="Выбрать: {e(task.title)}">' if not done else "")
         rows.append(f"""<article class="list-item task-item" data-priority="{task.priority.value}" data-search-item>
 <span>{check}</span><details id="task-{task.id}"><summary>{e(task.title)}
@@ -41,7 +42,7 @@ def render_tasks(items, *, done: bool, unread: int):
 <span class="status-chip">Приоритет: {PRIORITIES[task.priority]}</span>
  · {"Выполнена" if done else "Срок"}: {e(task_date(task, done))}</span></summary>
 <div class="detail-body stack">{task_form(task)}
-<form method="post" action="/app/tasks/{task.id}/action" data-inline data-confirm="Удалить задачу?">
+<form method="post" action="/app/tasks/{task.id}/action" data-inline data-confirm="Удалить задачу?">{revisions.field(revisions.version(task))}
 <button class="secondary" name="action" value="delete">Удалить задачу</button></form></div></details></article>""")
     create = "" if done else f'''<div class="grid">
 <details class="panel"><summary>Новая задача</summary>{task_form()}</details>
@@ -63,7 +64,7 @@ def render_tasks(items, *, done: bool, unread: int):
 
 
 async def index(request):
-    db, landlord = request["db"], request["landlord"]
+    db, landlord = request[ctx.db], request[ctx.landlord]
     done = request.query.get("view") == "done"
     items = await (task_service.list_done_tasks(db, landlord) if done else task_service.list_tasks(db, landlord))
     unread = await task_service.count_task_notifications(db, landlord)
@@ -71,7 +72,7 @@ async def index(request):
 
 
 async def inbox(request):
-    rows = await task_service.list_task_notifications(request["db"], request["landlord"])
+    rows = await task_service.list_task_notifications(request[ctx.db], request[ctx.landlord])
     items = "".join(
         f'''<article class="panel"><h2>{e(row.subject)}</h2><p>{e(row.body)}</p>
 <form method="post" action="/app/tasks/inbox/{row.id}"><button>Открыть и отметить прочитанным</button></form></article>'''
@@ -84,14 +85,14 @@ async def inbox(request):
 
 
 async def read_inbox(request):
-    await task_service.mark_all_task_notifications_read(request["db"], request["landlord"])
-    await request["db"].commit()
+    await task_service.mark_all_task_notifications_read(request[ctx.db], request[ctx.landlord])
+    await request[ctx.db].commit()
     return web.HTTPSeeOther("/app/tasks/inbox")
 
 
 async def load_task(request, *, lock=False):
-    query = select(Task).where(Task.id == int(request.match_info["id"]), Task.landlord_id == request["landlord"])
-    task = await request["db"].scalar(query.with_for_update() if lock else query)
+    query = select(Task).where(Task.id == int(request.match_info["id"]), Task.landlord_id == request[ctx.landlord])
+    task = await request[ctx.db].scalar(query.with_for_update().execution_options(populate_existing=True) if lock else query)
     if task is None:
         raise web.HTTPNotFound()
     return task
@@ -99,11 +100,11 @@ async def load_task(request, *, lock=False):
 
 async def detail(request):
     task = await load_task(request)
-    finish = f'<button name="action" value="done">Завершить</button>' if task.status == TaskStatus.open else ''
+    finish = '<button name="action" value="done">Завершить</button>' if task.status == TaskStatus.open else ''
     return page("Задача", f"""
 <div class="section-head"><h1>{e(task.title)}</h1><a href="/app/tasks">Все задачи</a></div>
 <div class="stack"><section class="panel">{task_form(task)}</section>
-<section class="panel"><form method="post" action="/app/tasks/{task.id}/action">{finish}
+<section class="panel"><form method="post" action="/app/tasks/{task.id}/action">{revisions.field(revisions.version(task))}{finish}
 <details><summary>Удаление задачи</summary><p>Задача будет удалена из кабинета.</p>
 <button name="action" value="delete">Подтвердить удаление</button></details></form></section></div>""", signed_in=True)
 
@@ -122,16 +123,17 @@ async def save(request):
     except (TypeError, ValueError):
         return page("Проверьте задачу", '<h1>Проверьте поля задачи</h1><a href="/app/tasks">К задачам</a>',
                     signed_in=True, status=422)
-    db = request["db"]
+    db = request[ctx.db]
     if task:
+        revisions.verify(data, revisions.version(task), request.path)
         await task_service.update_task(db, task.id, title=title, priority=priority, assignee=assignee,
                                        recalculate_due=False)
         task.description = description
         if task.due_date != due:
             await task_service.set_due_date(db, task.id, due)
     else:
-        user_id = request["operator_id"]
-        await task_service.create_task(db, landlord_id=request["landlord"], title=title, priority=priority,
+        user_id = request[ctx.operator_id]
+        await task_service.create_task(db, landlord_id=request[ctx.landlord], title=title, priority=priority,
                                        description=description, assignee=assignee, due_date=due, created_by_id=user_id, default_due=False)
     await db.commit()
     return web.HTTPSeeOther("/app/tasks?view=done" if task and task.status == TaskStatus.done else "/app/tasks")
@@ -141,7 +143,8 @@ async def action(request):
     task = await load_task(request, lock=True)
     was_done = task.status == TaskStatus.done
     data = await request.post()
-    db = request["db"]
+    db = request[ctx.db]
+    revisions.verify(data, revisions.version(task), f"/app/tasks/{task.id}")
     if data.get("action") == "done":
         await task_service.mark_done(db, task.id)
         await task_service.mark_task_notifications_read(db, task.id)
@@ -155,18 +158,22 @@ async def action(request):
 
 async def complete_selected(request):
     data = await request.post()
-    values = data.getall("task", [])
+    selected = [str(item).partition(":") for item in data.getall("task", [])]
+    values = [item[0] for item in selected]
     if not values or len(values) > 100 or any(not str(value).isascii() or not str(value).isdigit()
                                                or len(str(value)) > 10 for value in values):
         raise web.HTTPUnprocessableEntity(text="Выберите от одной до ста задач.")
-    ids = {int(value) for value in values}
+    versions = {int(key): version for key, _, version in selected}
+    ids = set(versions)
     if any(not 0 < task_id < 2**31 for task_id in ids):
         raise web.HTTPUnprocessableEntity(text="Проверьте выбранные задачи.")
-    db = request["db"]
-    tasks = (await db.scalars(select(Task).where(Task.id.in_(ids), Task.landlord_id == request["landlord"])
-                             .order_by(Task.id).with_for_update())).all()
+    db = request[ctx.db]
+    tasks = (await db.scalars(select(Task).where(Task.id.in_(ids), Task.landlord_id == request[ctx.landlord])
+                             .order_by(Task.id).with_for_update().execution_options(populate_existing=True))).all()
     if len(tasks) != len(ids):
         raise web.HTTPNotFound()
+    for task in tasks:
+        revisions.verify({"revision": versions[task.id]}, revisions.version(task), "/app/tasks")
     for task in tasks:
         await task_service.mark_done(db, task.id)
         await task_service.mark_task_notifications_read(db, task.id)
@@ -192,17 +199,17 @@ async def bulk(request):
     if not tasks or len(tasks) > 100 or any(len(item[0]) > 500 for item in tasks):
         return page("Проверьте задачи", '<h1>Проверьте список задач</h1><p>До 100 задач по 500 символов.</p>'
                     '<a href="/app/tasks">К задачам</a>', signed_in=True, status=422)
-    db = request["db"]
-    await task_service.create_tasks_from_lines(db, landlord_id=request["landlord"], lines=lines,
-                                               created_by_id=request["operator_id"], default_due=False)
+    db = request[ctx.db]
+    await task_service.create_tasks_from_lines(db, landlord_id=request[ctx.landlord], lines=lines,
+                                               created_by_id=request[ctx.operator_id], default_due=False)
     await db.commit()
     return web.HTTPSeeOther("/app/tasks")
 
 
 async def read_one(request):
-    db = request["db"]
+    db = request[ctx.db]
     row = await db.scalar(select(Notification).where(
-        Notification.landlord_id == request["landlord"],
+        Notification.landlord_id == request[ctx.landlord],
         Notification.id == int(request.match_info["id"]), cabinet_notice(),
     ).with_for_update())
     if row is None:
@@ -210,12 +217,12 @@ async def read_one(request):
     target = "/app/tasks/inbox"
     if row.related_task_id:
         task_id = await db.scalar(select(Task.id).where(Task.id == row.related_task_id,
-                                                        Task.landlord_id == request["landlord"]))
+                                                        Task.landlord_id == request[ctx.landlord]))
         if task_id:
             target = f"/app/tasks/{task_id}"
     if row.related_lease_id:
         lease_id = await db.scalar(select(Lease.id).join(Tenant).where(
-            Lease.id == row.related_lease_id, Tenant.landlord_id == request["landlord"],
+            Lease.id == row.related_lease_id, Tenant.landlord_id == request[ctx.landlord],
         ))
         if lease_id:
             target = f"/app/directory/leases/{lease_id}"

@@ -32,6 +32,11 @@ async def web_session(postgres_engine, migrate):
         yield session
 
 
+async def current_revision(client, path, headers=None):
+    html = await (await client.get(path, headers=headers)).text()
+    return re.search(r'name="revision" value="([^"]*)"', html)[1]
+
+
 async def test_key_expiration_and_reissue(web_session):
     db = web_session
     employee_id = 770001
@@ -134,13 +139,13 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         await session.commit()
         second = await client.post("/app/login", headers=headers, data={"access_key": second_key}, allow_redirects=False)
         second_credential = second.cookies[COOKIE].value
-        assert auth.user(credential) == 123 and auth.user(second_credential) == 456
+        assert await auth.user(session, credential) == 123 and await auth.user(session, second_credential) == 456
 
         new_key = await issue_key(session, 123)
         await session.commit()
-        assert auth.user(credential) == 123
+        assert await auth.user(session, credential) == 123
         again = await client.post("/app/login", headers=headers, data={"access_key": new_key}, allow_redirects=False)
-        assert auth.user(credential) is None and auth.user(second_credential) == 456
+        assert await auth.user(session, credential) is None and await auth.user(session, second_credential) == 456
         credential = again.cookies[COOKIE].value
         headers["Cookie"] = f"{COOKIE}={credential}"
         for route in ["/app/directory", "/app/directory/premises/new", "/app/settings", "/app/finance"]:
@@ -223,6 +228,8 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         assert correction.status == 303
         assert (await session.scalar(select(Adjustment))).reason == "Уточнение"
         assert (await client.post("/app/settings/reset", headers=headers, data={})).status == 403
+        assert (await client.post("/app/settings", headers=headers, data={})).status == 403
+        assert (await client.post("/app/directory/landlord/new", headers=headers, data={})).status == 403
 
         tasks = [Task(landlord_id=owner_id, title=title, due_date=date(2027, 1, 25)) for title in ("Одна", "Две")]
         session.add_all(tasks)
@@ -230,16 +237,20 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         task_list = await client.get("/app/tasks", headers=headers)
         assert 'id="task-workspace"' in await task_list.text()
         changed = await client.post(f"/app/tasks/{tasks[0].id}", headers=headers, allow_redirects=False,
-                                    data={"title": "Одна", "priority": "high", "due_date": "2027-01-25"})
+                                    data={"revision": await current_revision(client, f"/app/tasks/{tasks[0].id}", headers), "title": "Одна", "priority": "high", "due_date": "2027-01-25"})
         assert changed.status == 303 and tasks[0].due_date == date(2027, 1, 25)
         assert tasks[0].priority.value == "high"
         task_list = await client.get("/app/tasks", headers=headers)
         assert 'data-priority="high"' in await task_list.text()
         cleared_due = await client.post(f"/app/tasks/{tasks[0].id}", headers=headers, allow_redirects=False,
-                                        data={"title": "Одна", "priority": "high", "due_date": ""})
+                                        data={"revision": await current_revision(client, f"/app/tasks/{tasks[0].id}", headers), "title": "Одна", "priority": "high", "due_date": ""})
         assert cleared_due.status == 303 and tasks[0].due_date is None
+        stale = await client.post("/app/tasks/complete", headers=headers, data={"task": str(tasks[0].id)})
+        assert stale.status == 409
+        selected = MultiDict([("task", f"{task.id}:" + await current_revision(client, f"/app/tasks/{task.id}", headers))
+                              for task in tasks])
         completed = await client.post("/app/tasks/complete", headers=headers,
-                                      data=MultiDict(("task", str(task.id)) for task in tasks),
+                                      data=selected,
                                       allow_redirects=False)
         assert completed.status == 303
         assert all(task.status.value == "done" for task in tasks)
@@ -258,6 +269,7 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         monkeypatch.setattr(server.directory_forms, "today", lambda: ending - timedelta(days=30))
         contract_path = f"/app/directory/leases/{lease_id}"
         edited_lease = await client.post(contract_path, headers=headers, allow_redirects=False, data={
+            "revision": await current_revision(client, contract_path, headers),
             "premises_id": str(premises_id), "rent_amount": "1000", "payment_day": "5", "lease_months": "23",
         })
         assert edited_lease.status == 303 and lease.end_date == ending
@@ -284,7 +296,7 @@ async def test_cabinet_records_rent_once_and_scope_checks_corrections(web_sessio
         })
         assert paid_residual.status == 303 and historic_rent.paid_amount == Decimal("1100")
         deleted = await client.post(contract_path, headers=headers,
-                                    data={"confirmation": "УДАЛИТЬ", "action": "delete"}, allow_redirects=False)
+                                    data={"revision": await current_revision(client, contract_path, headers), "confirmation": "УДАЛИТЬ", "action": "delete"}, allow_redirects=False)
         assert deleted.status == 422
         assert "Договор с начислениями или оплатами" in await deleted.text()
         assert (await client.get(contract_path, headers=headers, allow_redirects=False)).status == 200
@@ -333,12 +345,14 @@ async def test_lease_term_and_dashboard_warning(web_session, monkeypatch):
     auth = Auth()
     server.mount(app, auth, "http://localhost", is_allowed=allow, landlord_id=landlord_id,
                  operator_id=operator_id, is_admin=operator_id)
-    headers = {"Origin": "http://localhost", "Cookie": f"{COOKIE}={auth.open_session(123)}"}
+    headers = {"Origin": "http://localhost", "Cookie": f"{COOKIE}={await auth.open_session(db, 123)}"}
     fields = {"premises_id": str(room.id), "rent_amount": "1000", "payment_day": "5"}
     new_url = "/app/directory/leases/new"
 
     async with TestClient(TestServer(app)) as client:
         async def post(path, data):
+            if path.startswith("/app/directory/") and not path.endswith("/new"):
+                data = {**data, "revision": await current_revision(client, path, headers)}
             return await client.post(path, headers=headers, data=data, allow_redirects=False)
 
         async def dashboard():
@@ -430,6 +444,8 @@ async def test_move_out_preserves_partial_payment_and_blocks_deletion(web_sessio
 
     async with TestClient(TestServer(app)) as client:
         async def post(path, data):
+            if path.startswith("/app/directory/") and not path.endswith("/new"):
+                data = {**data, "revision": await current_revision(client, path, headers)}
             return await client.post(path, headers=headers, data=data, allow_redirects=False)
 
         async def create_contract(number):
@@ -930,6 +946,7 @@ async def test_change_contract_target_by_whole_litera(operator_cabinet):
     assert all(room.label not in page for room in [*source, *target, elsewhere, unassigned, foreign])
 
     fields = {"premises_id": new_choice, "rent_amount": "9000", "payment_day": "5"}
+    fields["revision"] = await current_revision(client, lease_url)
     result = await client.post(lease_url, data=fields, allow_redirects=False)
     assert result.status == 303
     parent_id = lease.premises_id
@@ -941,8 +958,10 @@ async def test_change_contract_target_by_whole_litera(operator_cabinet):
     assert not any(room.id in occupants for room in [*source, elsewhere])
     assert (await db.get(Charge, charge_id)).lease_id == lease.id
 
+    fields["revision"] = await current_revision(client, lease_url)
     result = await client.post(lease_url, data=fields, allow_redirects=False)
     assert result.status == 303 and lease.premises_id == parent_id
+    fields["revision"] = await current_revision(client, lease_url)
     result = await client.post(lease_url, data={**fields, "premises_id": "litera:0:У9"}, allow_redirects=False)
     assert result.status == 422
 
@@ -996,3 +1015,170 @@ async def test_finance_form_can_retry_after_failed_commit(operator_cabinet, monk
     assert (await client.post(path, data=data, allow_redirects=False)).status == 422
     amounts = (await session.scalars(select(Expense.amount).where(Expense.landlord_id == owner_id))).all()
     assert amounts == [Decimal("25")]
+
+
+async def test_production_blocks_even_admin_reset(operator_cabinet, monkeypatch):
+    from app.config import get_settings
+    client, db, owner, _ = operator_cabinet
+    monkeypatch.setattr(get_settings(), "environment", "production")
+    assert "/app/settings/reset" not in await (await client.get("/app/settings")).text()
+    assert (await client.post("/app/settings/reset", data={"confirmation": "СБРОС", "scope": "all"})).status == 403
+
+
+async def test_login_http_limit(operator_cabinet):
+    client, _, _, _ = operator_cabinet
+    for _ in range(29):
+        assert (await client.post("/app/login", data={"access_key": "invalid"})).status == 200
+    limited = await client.post("/app/login", headers={"X-Forwarded-For": "192.0.2.1"})
+    assert limited.status == 429 and limited.headers["Retry-After"] == "60"
+
+
+async def test_external_reference_across_forms(operator_cabinet):
+    client, db, _, _ = operator_cabinet
+    route = "/app/finance/receipt"
+    async def submit(reference):
+        html = await (await client.get("/app/finance")).text()
+        return await client.post(route, data={"month": "2026-03", "amount": "50", "external_id": reference,
+                                              "submission": submission_key(html, route)}, allow_redirects=False)
+    assert (await submit("bank:A-1")).status == 303
+    assert (await submit(" bank:A-1 ")).status == 422
+    assert (await submit("bank:A-2")).status == 303
+    assert (await submit("")).status == (await submit("")).status == 303
+    assert len((await db.scalars(select(StandaloneReceipt))).all()) == 4
+
+
+async def test_stale_tenant_and_settings_forms(operator_cabinet):
+    client, db, owner, _ = operator_cabinet
+    tenant = await directory_service.create_tenant(db, landlord_id=owner, name="Initial",
+                                                   type=OrgType.ooo, inn="0123456789")
+    await db.commit()
+    path = f"/app/directory/tenants/{tenant.id}"
+    form = {"revision": await current_revision(client, path), "name": "Current", "inn": tenant.inn}
+    assert (await client.post(path, data=form, allow_redirects=False)).status == 303
+    assert (await client.post(path, data={**form, "name": "Stale"})).status == 409
+    assert (await client.post(path, data={"name": "Stale"})).status == 409
+    await db.refresh(tenant)
+    assert tenant.name == "Current"
+    path = "/app/settings"
+    form = {key: "1" for key in server.settings.EDITABLE}
+    form.update(revision=await current_revision(client, path), penalty_enabled="0")
+    assert (await client.post(path, data=form, allow_redirects=False)).status == 303
+    assert (await client.post(path, data=form, allow_redirects=False)).status == 409
+
+
+async def test_review_visible_in_finance(operator_cabinet):
+    from app.services import terms
+    client, db, owner, other = operator_cabinet
+    await terms.notify(db, owner, date(2026, 1, 1), "Общий счётчик")
+    await terms.notify(db, other, date(2026, 1, 1), "Другой оператор")
+    await db.commit()
+    body = await (await client.get("/app/finance")).text()
+    assert "Общий счётчик" in body and "Другой оператор" not in body
+
+
+async def test_bank_reference_race(operator_cabinet, postgres_engine):
+    from app.web import context as ctx
+    from app.web.finance import claim_submission
+    from app.db.models import FinanceSubmission
+
+    _, _, owner, _ = operator_cabinet
+    factory = async_sessionmaker(postgres_engine)
+
+    async def attempt(nonce):
+        async with factory.begin() as db:
+            request = {ctx.db: db, ctx.landlord: owner, ctx.valid_submission: lambda token: token == nonce}
+            try:
+                await claim_submission(request, {"submission": nonce, "external_id": "bank:42"}, incoming=True)
+            except ValueError:
+                return False
+            return True
+
+    assert sum(await asyncio.gather(attempt("a"), attempt("b"))) == 1
+    async with factory() as db:
+        assert len((await db.scalars(select(FinanceSubmission))).all()) == 1
+
+
+async def test_history_filters_by_month_and_keeps_period_in_card(operator_cabinet):
+    client, db, owner, other = operator_cabinet
+
+    async def ended(landlord, number, month):
+        room = await directory_service.create_premises(db, landlord_id=landlord, label=number)
+        tenant = await directory_service.create_tenant(
+            db, landlord_id=landlord, name="Арендатор", type=OrgType.ooo, inn=f"{landlord:08d}{month:02d}",
+        )
+        await db.flush()
+        lease = await directory_service.create_lease(
+            db, tenant_id=tenant.id, premises_id=room.id, contract_no=number, payment_day=31,
+            contract_date=date(2024, month, 10), end_date=date(2024, month, 28), rent_amount=Decimal("850"),
+        )
+        await directory_service.end_expired_leases(db, [lease], date(2024, 4, 1))
+        return lease
+
+    jan = await ended(owner, "H-JAN", 1)
+    feb = await ended(owner, "H-FEB", 2)
+    foreign = await ended(other, "H-FOREIGN", 2)
+    await db.commit()
+    all_months = await (await client.get("/app/directory")).text()
+    assert "История договоров · 2" in all_months and "День оплаты — 31-е число" in all_months
+    assert "H-FOREIGN" not in all_months
+    jan_key = f'id="directory-lease-history-{jan.id}"'
+    feb_key = f'id="directory-lease-history-{feb.id}"'
+    jan_html = await (await client.get("/app/directory?month=2024-01")).text()
+    feb_html = await (await client.get("/app/directory?month=2024-02&occupancy=free")).text()
+    assert jan_key in jan_html and feb_key not in jan_html
+    assert feb_key in feb_html and jan_key not in feb_html and "H-FOREIGN" not in feb_html
+    assert 'id="directory-section-lease-history" open' in feb_html
+    assert 'name="occupancy" value="free"' in feb_html and "Все месяцы" in feb_html
+    assert 'name="month" value="2024-02"' in feb_html and "Срок оплаты 29.02.2024" in feb_html
+    card = f"/app/directory/leases/{feb.id}?month=2024-02"
+    assert f'data-directory-panel="{card}"' in feb_html
+    card_html = await (await client.get(card)).text()
+    assert f'href="/app/finance/contracts/{feb.id}?month=2024-02"' in card_html
+    assert "История договоров · 0" in await (await client.get("/app/directory?month=2024-03")).text()
+    assert (await client.get("/app/directory?month=2024-13")).status == 400
+    assert (await client.get(f"/app/finance/contracts/{foreign.id}?month=2024-02")).status == 404
+
+
+async def test_history_shows_due_date_and_split_receipts_by_charge_month(operator_cabinet):
+    from app.services import payment_service, terms
+
+    client, db, owner, _ = operator_cabinet
+    room = await directory_service.create_premises(db, landlord_id=owner, label="Секция")
+    tenant = await directory_service.create_tenant(
+        db, landlord_id=owner, name="Арендатор", type=OrgType.ooo, inn="1234567890",
+    )
+    await db.flush()
+    jan, feb = date(2025, 1, 1), date(2025, 2, 1)
+    lease = await directory_service.create_lease(
+        db, tenant_id=tenant.id, premises_id=room.id, contract_no="H-25", payment_day=7,
+        contract_date=jan, end_date=date(2025, 3, 31), rent_amount=Decimal("1000"),
+    )
+    first = await billing_service.create_rent_charge(db, lease, jan)
+    await db.flush()
+    terms.record(db, owner, f"day/{lease.id}", 31, feb)
+    await billing_service.create_rent_charge(db, lease, feb)
+    await db.flush()
+    for day, amount in [(date(2025, 1, 9), "400"), (date(2025, 2, 3), "250")]:
+        await payment_service.pay_charge(db, first, Decimal(amount), confirmed_by_id=None, today=day)
+        await db.flush()
+    await directory_service.end_expired_leases(db, [lease], date(2025, 4, 1))
+    await db.commit()
+
+    link = f"/app/finance/contracts/{lease.id}"
+    january = await (await client.get(link + "?month=2025-01")).text()
+    assert "Начисления за 01.2025" in january and "07.01.2025" in january
+    assert "09.01.2025 · 400.00 ₽" in january and "03.02.2025 · 250.00 ₽" in january
+    assert 'data-label="Остаток, ₽">350' in january and 'name="month" value="2025-01"' in january
+    assert "Оплатить месяц" not in january and "Записать оплату" in january
+    february = await (await client.get(link + "?month=2025-02")).text()
+    assert "Начисления за 02.2025" in february and "28.02.2025" in february
+    assert "09.01.2025" not in february and "03.02.2025" not in february
+    assert "Начисления за 02.2025" in await (await client.get(link)).text()
+    march = await (await client.get(link + "?month=2025-03")).text()
+    assert "31.03.2025" in march and "За 03.2025 начислений нет" in march
+    for url in ("/app/directory", "/app/finance/contracts"):
+        history = await (await client.get(url + "?month=2025-01")).text()
+        assert "Даты оплаты 09.01.2025, 03.02.2025" in history
+        assert "Оплачено 650.00 ₽" in history and "Срок оплаты 07.01.2025" in history
+        assert 'name="rent"' not in history
+    assert "H-25" not in await (await client.get("/app/finance/contracts?month=2025-04")).text()

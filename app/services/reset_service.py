@@ -2,13 +2,29 @@
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db.enums import ChargeType
-from app.db.models import Charge, Lease, Payment, PaymentAllocation, StandaloneReceipt, Tenant
+from app.db.models import (
+    Charge,
+    Lease,
+    Payment,
+    PaymentAllocation,
+    StandaloneReceipt,
+    Tenant,
+)
 from app.domain.allocation import charge_status
 from app.services.billing_service import period_start
+
+
+async def reset_allowed(session: AsyncSession) -> bool:
+    settings = get_settings()
+    if settings.environment != "test" or not settings.allow_test_reset:
+        return False
+    database = await session.scalar(select(func.current_database()))
+    return database.endswith("_test")
 
 
 async def reset_finances(session: AsyncSession, landlord_id: int, period: date | None, today: date) -> dict:
@@ -17,6 +33,8 @@ async def reset_finances(session: AsyncSession, landlord_id: int, period: date |
     Части платежа за другие периоды и нераспределённый остаток сохраняются.
     Для полного сброса удаляются также нераспределённые платежи.
     """
+    if not await reset_allowed(session):
+        raise PermissionError("Сброс разрешён только в тестовой базе.")
     if period is not None:
         period = period_start(period)
     receipts = delete(StandaloneReceipt).where(StandaloneReceipt.landlord_id == landlord_id)
@@ -24,6 +42,7 @@ async def reset_finances(session: AsyncSession, landlord_id: int, period: date |
         receipts = receipts.where(StandaloneReceipt.period == period)
     await session.execute(receipts)
     lease_ids = select(Lease.id).join(Tenant, Tenant.id == Lease.tenant_id).where(Tenant.landlord_id == landlord_id)
+    await session.execute(select(Lease.id).where(Lease.id.in_(lease_ids)).order_by(Lease.id).with_for_update())
     query = select(Charge).where(Charge.lease_id.in_(lease_ids)).with_for_update()
     if period is not None:
         query = query.where(Charge.period == period)

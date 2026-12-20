@@ -26,7 +26,10 @@ async def is_allowed(tg_id: int) -> bool:
 
 
 async def landlord_id(session, tg_id: int) -> int | None:
-    owner = await session.scalar(select(User.landlord_id).where(User.tg_id == tg_id))
+    query = select(User.landlord_id).where(User.tg_id == tg_id)
+    if tg_id not in get_settings().admin_ids:
+        return await session.scalar(query.where(User.is_active.is_(True)))
+    owner = await session.scalar(query)
     return owner if owner is not None else await get_default_landlord_id(session)
 
 

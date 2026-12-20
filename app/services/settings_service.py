@@ -6,6 +6,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import terms
 from app.db.models import Setting
 from app.db.seed_defaults import DEFAULT_SETTINGS
 
@@ -32,7 +33,7 @@ async def get_decimal(session: AsyncSession, landlord_id: int, key: str) -> Deci
     return Decimal(await _get_with_default(session, landlord_id, key))
 
 
-async def set_setting(session: AsyncSession, landlord_id: int, key: str, value: str) -> Setting:
+async def set_setting(session: AsyncSession, landlord_id: int, key: str, value: str, *, effective=None) -> Setting:
     """Создаёт или обновляет настройку. Коммит — на стороне вызывающего кода."""
     result = await session.execute(
         select(Setting).where(Setting.landlord_id == landlord_id, Setting.key == key)
@@ -43,13 +44,15 @@ async def set_setting(session: AsyncSession, landlord_id: int, key: str, value: 
         session.add(setting)
     else:
         setting.value = value
+    terms.record(session, landlord_id, key, value, effective)
     return setting
 
 
-async def ensure_defaults(session: AsyncSession, landlord_id: int) -> None:
+async def ensure_defaults(session: AsyncSession, landlord_id: int, *, effective=None) -> None:
     """Заполняет отсутствующие настройки значениями по умолчанию (при создании арендодателя)."""
     result = await session.execute(select(Setting.key).where(Setting.landlord_id == landlord_id))
     existing = set(result.scalars().all())
     for key, (value, _desc) in DEFAULT_SETTINGS.items():
         if key not in existing:
             session.add(Setting(landlord_id=landlord_id, key=key, value=value))
+            terms.record(session, landlord_id, key, value, effective)

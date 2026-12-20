@@ -1,8 +1,8 @@
 """Карточки справочников и формы, работающие с текущими записями."""
+import re
 from collections import Counter
 from datetime import date
 from decimal import Decimal
-import re
 
 from aiohttp import web
 from sqlalchemy import select
@@ -12,9 +12,11 @@ from app.db.enums import LeaseStatus, OrgType
 from app.db.models import Landlord, Lease, Meter, Premises, PropertySite, Tenant
 from app.services import directory_service as service
 from app.services import karta_service, technical_seed
+from app.web import context as ctx, revisions
+from app.services import terms
 from app.web.finance import form_error, today
 from app.web.pages import alphabetical, e, page
-from app.web.payments import amount
+from app.web.payments import amount, selected_month
 
 TITLES = {"premises": "Помещение", "tenants": "Арендатор", "leases": "Договор", "meters": "Счётчик",
           "landlord": "Реквизиты арендодателя"}
@@ -84,11 +86,11 @@ def lease_actions(lease, path, day):
     if lease.status == LeaseStatus.active and (lease.start_date or lease.contract_date) <= day:
         finish = f'''<details><summary class="button secondary">Завершить договор</summary>
 <p>Договор сразу перейдёт в историю. Начисления и оплаты останутся доступны.</p>
-<form method="post" action="{path}" data-inline>
+<form method="post" action="{path}" data-inline>{revisions.field(revisions.version(lease))}
 <button name="action" value="finish">Подтвердить завершение</button></form></details>'''
     return f'''<section class="panel stack">{finish}<details><summary class="button secondary">Удалить договор</summary>
 <p>Удалить можно договор без начислений и оплат.</p>
-<form method="post" action="{path}" data-inline>
+<form method="post" action="{path}" data-inline>{revisions.field(revisions.version(lease))}
 <button name="action" value="delete">Подтвердить удаление</button></form></details></section>'''
 
 
@@ -122,19 +124,19 @@ async def owned(request, kind, key, *, lock=False):
     model = MODELS[kind]
     query = select(model).where(model.id == key)
     if kind == "leases":
-        query = query.join(Tenant).where(Tenant.landlord_id == request["landlord"])
+        query = query.join(Tenant).where(Tenant.landlord_id == request[ctx.landlord])
     elif kind == "meters":
-        query = query.join(Premises).where(Premises.landlord_id == request["landlord"])
+        query = query.join(Premises).where(Premises.landlord_id == request[ctx.landlord])
     else:
-        query = query.where(model.landlord_id == request["landlord"])
-    obj = await request["db"].scalar(query.with_for_update(of=model) if lock else query)
+        query = query.where(model.landlord_id == request[ctx.landlord])
+    obj = await request[ctx.db].scalar(query.with_for_update(of=model).execution_options(populate_existing=True) if lock else query.execution_options(populate_existing=True))
     if obj is None:
         raise web.HTTPNotFound()
     return obj
 
 
 async def edit(request):
-    db, landlord = request["db"], request["landlord"]
+    db, landlord = request[ctx.db], request[ctx.landlord]
     kind = request.match_info["kind"]
     record_id = request.match_info.get("id")
     obj = await owned(request, kind, int(record_id)) if record_id else None
@@ -180,7 +182,14 @@ async def edit(request):
                 fields_html += text_fields({"contract_no": "Номер договора"}, {})
                 fields_html += '<label>Дата договора<input type="date" name="contract_date" max="9999-12-31" required></label>'
             else:
-                fields_html += f'<p><a href="/app/finance/contracts/{obj.id}">Начисления и оплаты по договору</a></p>'
+                suffix = ""
+                if request.query.get("month"):
+                    try:
+                        period = selected_month(request.query["month"])
+                    except ValueError as exc:
+                        return form_error(str(exc))
+                    suffix = f"?month={period:%Y-%m}"
+                fields_html += f'<p><a href="/app/finance/contracts/{obj.id}{suffix}">Начисления и оплаты по договору</a></p>'
             fields_html += lease_term_field(obj)
         else:
             choices = {"": "Выберите помещение", **{p.id: service.premises_title(p) for p in premises}}
@@ -191,6 +200,9 @@ async def edit(request):
                 fields_html = select_field("premises_id", "Помещение", choices)
             fields_html += text_fields({"serial_no": "Серийный номер", "label": "Название (необязательно)", "coefficient": "Коэффициент"},
                                        {key: getattr(obj, key, "") for key in ("serial_no", "label", "coefficient")}, required=())
+    if kind == "landlord" and not request[ctx.is_admin]:
+        return page(TITLES[kind], '<p>Изменение доступно администратору.</p>'
+                    + '<fieldset disabled>' + fields_html + '</fieldset>', signed_in=True)
     action = f"/app/directory/{kind}/{record_id or 'new'}"
     delete = ""
     if kind == "leases" and obj:
@@ -198,12 +210,12 @@ async def edit(request):
     elif record_id:
         delete = f"""<section class="panel"><details><summary>Удаление записи</summary>
 <p>Связанные записи могут быть удалены вместе с этой записью. Действие необратимо.</p>
-<form method="post" action="{action}" data-inline><label>Введите УДАЛИТЬ<input name="confirmation" required autocomplete="off"></label>
+<form method="post" action="{action}" data-inline>{revisions.field(revisions.version(obj))}<label>Введите УДАЛИТЬ<input name="confirmation" required autocomplete="off"></label>
 <button name="action" value="delete">Подтвердить удаление</button></form></details></section>"""
     title = f"Договор №{obj.contract_no}" if kind == "leases" and obj else TITLES[kind]
     return page(title, f"""<div class="section-head"><h1>{e(title)}</h1><a href="/app/directory">Справочники</a></div>
 <div class="stack" data-directory-content><section class="panel">
-<form method="post" action="{action}" data-inline><div class="grid">{fields_html}</div>
+<form method="post" action="{action}" data-inline>{revisions.field(revisions.version(obj))}<div class="grid">{fields_html}</div>
 <button>Сохранить</button></form></section>{delete}</div>""", signed_in=True)
 
 
@@ -218,10 +230,14 @@ async def save(request):
     kind = request.match_info["kind"]
     record_id = request.match_info.get("id")
     data = await request.post()
-    db, landlord = request["db"], request["landlord"]
+    db, landlord = request[ctx.db], request[ctx.landlord]
     if kind == "premises":
         await db.scalar(select(Landlord.id).where(Landlord.id == landlord).with_for_update())
     obj = await owned(request, kind, int(record_id), lock=True) if record_id else None
+    if kind == "landlord":
+        obj = await db.get(Landlord, landlord, with_for_update=True, populate_existing=True)
+    if obj is not None:
+        revisions.verify(data, revisions.version(obj), request.path)
     try:
         action = data.get("action")
         if action == "delete":
@@ -312,6 +328,8 @@ async def save(request):
                 if obj:
                     if obj.premises_id != premises.id:
                         raise ValueError("У существующего счётчика нельзя изменить помещение.")
+                    if obj.coefficient != coeff:
+                        terms.record(db, landlord, f"meter/{obj.id}", coeff if coeff is not None else "default")
                     obj.serial_no, obj.label, obj.coefficient = serial, label, coeff
                 else:
                     await service.create_meter(db, premises_id=premises.id, serial_no=serial, label=label, coefficient=coeff)

@@ -6,7 +6,15 @@
 """
 from __future__ import annotations
 
+import asyncio
+from collections import Counter
+import json
+from time import perf_counter
+from uuid import uuid4
+
 from aiohttp import web
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
 from app.db.base import async_session_factory
@@ -36,24 +44,65 @@ async def _health(_: web.Request) -> web.Response:
     return web.json_response({"status": "ok"})
 
 
+async def _ready(_: web.Request) -> web.Response:
+    try:
+        async with asyncio.timeout(4), async_session_factory() as session:
+            await session.execute(text("SELECT 1 FROM web_sessions, scheduler_checkpoints LIMIT 0"))
+    except (TimeoutError, OSError, SQLAlchemyError):
+        return web.json_response({"status": "unavailable"}, status=503)
+    return web.json_response({"status": "ready"})
+
+
 def build_app() -> web.Application:
-    app = web.Application()
+    counts = Counter()
+
+    @web.middleware
+    async def observe(request, handler):
+        request_id = uuid4().hex
+        started = perf_counter()
+        try:
+            response = await handler(request)
+        except web.HTTPException as exc:
+            response = exc
+        except Exception as exc:
+            logger.error("request_id=%s exception=%s", request_id, type(exc).__name__)
+            response = web.HTTPInternalServerError()
+        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        if request.path.startswith("/karta/"):
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Cache-Control"] = "no-store"
+        counts[response.status // 100] += 1
+        if request.path not in {"/health", "/ready"} or response.status >= 400:
+            logger.info(json.dumps({
+                "request_id": request_id, "method": request.method,
+                "handler": getattr(request.match_info.handler, "__name__", "unknown"),
+                "status": response.status, "elapsed_ms": round((perf_counter() - started) * 1000, 1),
+                "responses_by_class": dict(counts),
+            }))
+        if isinstance(response, web.HTTPException):
+            raise response
+        return response
+
+    app = web.Application(middlewares=[observe])
     app.router.add_get("/karta/{token}", _karta)
     app.router.add_get("/health", _health)
+    app.router.add_get("/ready", _ready)
     return app
 
 
 async def start(app: web.Application | None = None) -> web.AppRunner | None:
-    """Запускает сервер, если включён. Ошибки не роняют бота (карта уйдёт файлом)."""
+    """Запускает HTTP при настроенном PUBLIC_BASE_URL."""
     if karta_link.base_url() is None:
         return None
+    runner = web.AppRunner(app if app is not None else build_app(), access_log=None)
     try:
-        runner = web.AppRunner(app if app is not None else build_app(), access_log=None)
         await runner.setup()
         port = get_settings().karta_port
         await web.TCPSite(runner, "0.0.0.0", port).start()
-        logger.info("Карта базы по ссылке: порт %s, адрес %s", port, karta_link.base_url())
+        logger.info("Карта базы по ссылке: порт %s", port)
         return runner
     except Exception:
-        logger.exception("Не удалось запустить веб-страницу карты — карта будет отправляться файлом")
+        await runner.cleanup()
+        logger.exception("Не удалось запустить веб-сервер")
         return None

@@ -4,10 +4,9 @@ from decimal import Decimal
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
 
 from app.db.enums import LeaseStatus, OrgType, TaxMode
-from app.db.models import Lease, Meter, Premises, Tenant, Landlord
+from app.db.models import Landlord
 from app.services import directory_service
 
 
@@ -120,7 +119,7 @@ async def test_create_lease_validation(session, landlord, rent, payday):
 async def test_create_meter(session, landlord):
     p = await directory_service.create_premises(session, landlord_id=landlord.id, label="Склад")
     await session.flush()
-    m = await directory_service.create_meter(
+    await directory_service.create_meter(
         session, premises_id=p.id, serial_no="М-100", coefficient=Decimal("0.93")
     )
     await session.flush()
@@ -338,3 +337,35 @@ async def test_expected_rate_rejects_invalid_values(session, landlord, value):
     with pytest.raises(ValueError):
         await directory_service.update_premises_field(session, p.id, "asking_rate", value)
     assert p.asking_rate is None
+
+
+async def test_protect_meter_history(session, landlord):
+    from app.services.reading_service import upsert_reading
+
+    room = await directory_service.create_premises(session, landlord_id=landlord.id, label="Meter room")
+    await session.flush()
+    meter = await directory_service.create_meter(session, premises_id=room.id, serial_no="123")
+    await session.flush()
+    row = await upsert_reading(session, meter, period=date(2025, 1, 1), curr_value=Decimal(20))
+    with pytest.raises(ValueError):
+        await directory_service.delete_meter(session, meter.id)
+    with pytest.raises(ValueError):
+        await directory_service.delete_premises(session, room.id)
+    await session.refresh(row)
+    assert row.curr_value == 20
+
+
+async def test_reject_cross_owner_lease(session, landlord):
+    other = Landlord(name="Other", type=OrgType.ip, inn="000000000000", tax_mode=TaxMode.ausn)
+    session.add(other)
+    await session.flush()
+    tenant = await directory_service.create_tenant(
+        session, landlord_id=landlord.id, name="Tenant", type=OrgType.ooo, inn="0000000000"
+    )
+    room = await directory_service.create_premises(session, landlord_id=other.id, label="Foreign")
+    await session.flush()
+    with pytest.raises(ValueError, match="одному арендодателю"):
+        await directory_service.create_lease(
+            session, tenant_id=tenant.id, premises_id=room.id, contract_no="test",
+            contract_date=date(2026, 1, 1), rent_amount=Decimal("1000")
+        )

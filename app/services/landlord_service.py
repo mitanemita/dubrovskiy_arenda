@@ -9,5 +9,5 @@ from app.db.models import Landlord
 
 async def get_default_landlord_id(session: AsyncSession) -> int | None:
     """ID единственного арендодателя."""
-    result = await session.execute(select(Landlord.id).order_by(Landlord.id).limit(1))
-    return result.scalar_one_or_none()
+    owners = (await session.scalars(select(Landlord.id).limit(2))).all()
+    return owners[0] if len(owners) == 1 else None

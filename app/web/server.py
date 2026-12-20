@@ -1,21 +1,41 @@
 """Кабинет оператора на общем веб-сервере бота."""
 import asyncio
+import re
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
-import re
 
 from aiohttp import web
+from sqlalchemy import select
+from app.db.models import Notification
+from app.db.enums import NotifStatus
 
 from app.config import get_settings
 from app.db.base import async_session_factory
-from app.karta.karta import STATUS_BADGE
 from app.db.enums import LeaseStatus
-from app.services import directory_service, expense_service, karta_service, report_service, task_service
-from app.web import directory as directory_forms, finance as finance_forms, payments, settings, tasks
-from app.web.auth import Auth, CapacityExceeded, COOKIE, Submissions, SESSION_TTL
+from app.karta.karta import STATUS_BADGE
+from app.services import (
+    directory_service,
+    expense_service,
+    karta_service,
+    lease_history,
+    report_service,
+    task_service,
+)
+from app.web import context as ctx
+from app.web import directory as directory_forms
+from app.web import finance as finance_forms
+from app.web import payments, settings, tasks
+from app.web.auth import (
+    COOKIE,
+    SESSION_TTL,
+    Auth,
+    client_ip,
+    LoginLimit,
+    Submissions,
+)
 from app.web.keys import consume_key, digest_key, key_owner
 from app.web.pages import alphabetical, e, login, page
 
@@ -52,7 +72,7 @@ def stats(summary):
 
 
 async def dashboard(request):
-    db, landlord = request["db"], request["landlord"]
+    db, landlord = request[ctx.db], request[ctx.landlord]
     summary = await report_service.monthly_summary(db, landlord, month(request))
     unread = await task_service.count_task_notifications(db, landlord)
     today = finance_forms.today()
@@ -79,10 +99,10 @@ async def dashboard(request):
 
 
 async def finance(request):
-    db, landlord, period = request["db"], request["landlord"], month(request)
-    summary = await report_service.monthly_summary(db, landlord, period)
+    db, landlord, period = request[ctx.db], request[ctx.landlord], month(request)
     expenses = await expense_service.list_expenses(db, landlord, period)
     debtors = await report_service.tenant_payment_status(db, landlord, period)
+    summary = await report_service.monthly_summary(db, landlord, period, status=debtors)
     electricity = await report_service.electricity_status(db, landlord, period)
     payments = await report_service.payments_by_premises(db, landlord, period)
     expenses = sorted(expenses, key=lambda item: alphabetical(finance_forms.EXPENSES[item.category]))
@@ -99,6 +119,13 @@ async def finance(request):
     ]
     blocks = "".join(f'<details class="panel" open><summary>{title}</summary>{table(head, rows)}</details>'
                      for title, head, rows in reports)
+    reviews = await db.scalars(select(Notification).where(
+        Notification.landlord_id == landlord, Notification.type == "finance_review",
+        Notification.status == NotifStatus.queued).order_by(Notification.id.desc()).limit(20))
+    notices = "".join(f'<li>{e(row.subject)} · {e(row.body)}</li>' for row in reviews)
+    if notices:
+        blocks = (f'<section class="panel"><h2>Требуется сверка</h2><ul>{notices}</ul>'
+                  '<a href="/app/tasks/inbox">Проверить уведомления</a></section>') + blocks
     if expenses:
         links = "".join(f'<li><a href="/app/finance/correct/expense/{x.id}">{finance_forms.EXPENSES[x.category]} · {x.amount} ₽</a></li>' for x in expenses)
         blocks += f'<section class="panel"><h2>Корректировки расходов</h2><ul>{links}</ul></section>'
@@ -108,8 +135,9 @@ async def finance(request):
 
 
 async def directory(request):
-    db, landlord = request["db"], request["landlord"]
+    db, landlord = request[ctx.db], request[ctx.landlord]
     service = directory_service
+    period = month(request) if request.query.get("month") else None
     premises = await service.list_premises(db, landlord)
     occupants = await service.active_occupants(db, landlord)
     tenants = await service.list_tenants(db, landlord)
@@ -118,10 +146,16 @@ async def directory(request):
     premises_names = {x.id: service.premises_title(x) for x in premises}
     premises_literas = {x.id: x.litera for x in premises if x.litera}
     occupancy = request.query.get("occupancy", "all")
-    if occupancy in {"free", "occupied"}:
+    if occupancy not in {"free", "occupied"}:
+        occupancy = "all"
+    else:
         premises = [x for x in premises if bool(occupants.get(x.id) or x.is_occupied) == (occupancy == "occupied")]
     tenant_names = {x.id: x.name for x in tenants}
     current_day = finance_forms.today()
+    archived = [lease for lease in leases if lease.status == LeaseStatus.ended
+                or (lease.end_date and lease.end_date < current_day)]
+    archived_ids = {lease.id for lease in archived}
+    history = await lease_history.for_month(db, landlord, archived, period) if period else {}
     current_leases, archived_leases = [], []
     for lease in leases:
         labels = [tenant_names.get(lease.tenant_id)]
@@ -129,11 +163,15 @@ async def directory(request):
             labels.append(f"Литера {litera}")
         if lease.end_date:
             labels.append(f"Окончание {lease.end_date:%d.%m.%Y}")
-        row = (lease.id, lease.contract_no, " · ".join(label for label in labels if label), "")
-        if lease.status == LeaseStatus.ended or (lease.end_date and lease.end_date < current_day):
-            archived_leases.append(row)
+        if lease.id in history:
+            info = history[lease.id]
+            if not info.charges and not lease_history.overlaps(lease, period):
+                continue
+            labels.append(payments.month_summary(info))
         else:
-            current_leases.append(row)
+            labels.append(f"День оплаты — {lease.payment_day}-е число")
+        rows = archived_leases if lease.id in archived_ids else current_leases
+        rows.append((lease.id, lease.contract_no, " · ".join(label for label in labels if label), ""))
     sections = [
         ("Арендаторы", "tenants", [(x.id, x.name, x.inn, "") for x in tenants]),
         ("Действующие договоры", "leases", current_leases),
@@ -158,22 +196,34 @@ async def directory(request):
                 '</details></article>')
 
     blocks = []
+    month_value = f"{period:%Y-%m}" if period else ""
+    month_query = f"&amp;month={month_value}" if period else ""
     for title, kind, rows in sections:
         path_kind = "leases" if kind == "lease-history" else kind
-        items = "".join(card(f"/app/directory/{path_kind}/{item_id}", f"{kind}-{item_id}", label, detail, status)
+        suffix = f"?month={month_value}" if period and kind == "lease-history" else ""
+        items = "".join(card(f"/app/directory/{path_kind}/{item_id}{suffix}", f"{kind}-{item_id}", label, detail, status)
                         for item_id, label, detail, status in sorted(rows, key=lambda row: alphabetical(row[1])))
         filters = ""
+        if kind == "lease-history":
+            reset = f'<a href="?occupancy={occupancy}&amp;month=#directory-section-lease-history">Все месяцы</a>' if period else ""
+            filters = f"""<form method="get" action="/app/directory#directory-section-lease-history" class="month-picker" data-month-picker>
+<input type="hidden" name="occupancy" value="{occupancy}">
+<label>Месяц действия договора<input type="month" name="month" value="{month_value}" required></label>
+<button class="secondary">Показать</button>{reset}</form>"""
         if kind == "premises":
             filters = '<nav class="tabs" aria-label="Занятость помещений">' + "".join(
-                f'<a href="?occupancy={key}" {"aria-current=page" if key == occupancy else ""}>{name}</a>'
+                f'<a href="?occupancy={key}{month_query}" {"aria-current=page" if key == occupancy else ""}>{name}</a>'
                 for key, name in (("all", "Все"), ("free", "Свободные"), ("occupied", "Занятые"))
             ) + '</nav>'
         count = len(rows)
         add = "" if kind == "lease-history" else card(f"/app/directory/{kind}/new", f"{kind}-new", "Добавить")
-        opened = " open" if kind == "premises" or (count < 10 and kind != "lease-history") else ""
+        expanded = "month" in request.query if kind == "lease-history" else (kind == "premises" or count < 10)
+        opened = " open" if expanded else ""
+        empty = (f"За {period:%m.%Y} завершённых договоров нет."
+                 if period and kind == "lease-history" else "Записей пока нет.")
         blocks.append(f'<details class="panel" id="directory-section-{kind}"{opened}>'
                       f'<summary>{title} · {count}</summary>{filters}{add}'
-                      f'{items or "<p>Записей пока нет.</p>"}</details>')
+                      f'{items or f"<p>{empty}</p>"}</details>')
     owner = card("/app/directory/landlord/new", "owner", "Реквизиты арендодателя")
     return page("Справочники", '<div class="section-head"><h1>Справочники</h1></div>'
                 '<div class="stack" id="directory-workspace" data-inline-region><label class="search">Поиск по справочникам'
@@ -208,10 +258,10 @@ async def map_save_settings(request):
     contours = form.getall("contour", [])
     if not contours or any(not isinstance(key, str) or len(key) > 64 for key in contours):
         return invalid("Выберите помещения или лестницы на карте.")
-    db = request["db"]
+    db = request[ctx.db]
     try:
         litera = directory_service.normalize_litera(str(form.get("litera", "")), required=True) if action == "assign" else None
-        await karta_service.update_technical_literas(db, request["landlord"], contours, litera)
+        await karta_service.update_technical_literas(db, request[ctx.landlord], contours, litera)
         await db.commit()
     except ValueError as exc:
         await db.rollback()
@@ -228,7 +278,7 @@ def _map_amount(value, unit, estimated=False):
 
 
 async def map_litera(request):
-    data = await karta_service.technical_map_data(request["db"], request["landlord"])
+    data = await karta_service.technical_map_data(request[ctx.db], request[ctx.landlord])
     profiles = data["litera_profiles"]
     summaries = data["litera_summaries"]
     names = {key: profile["name"] for key, profile in profiles.items()}
@@ -309,14 +359,14 @@ async def map_litera(request):
 
 async def map_save_litera(request):
     form = await request.post()
-    db = request["db"]
+    db = request[ctx.db]
     try:
         name = directory_service.normalize_litera(str(form.get("litera", "")), required=True)
         fields = karta_service.LITERA_FIELDS | karta_service.LITERA_ACCOUNTING_FIELDS
         parameters = {field: str(form.get(field, "")).strip() for field in fields}
         if any(len(value) > 1000 for value in parameters.values()):
             raise ValueError("Параметр должен быть не длиннее 1000 символов.")
-        await karta_service.update_litera_parameters(db, request["landlord"], name, parameters)
+        await karta_service.update_litera_parameters(db, request[ctx.landlord], name, parameters)
         await db.commit()
     except ValueError as exc:
         await db.rollback()
@@ -325,7 +375,7 @@ async def map_save_litera(request):
 
 
 async def map_plan(request):
-    html = await karta_service.render_technical_html(request["db"], request["landlord"])
+    html = await karta_service.render_technical_html(request[ctx.db], request[ctx.landlord])
     return web.Response(body=html, content_type="text/html", charset="utf-8")
 
 
@@ -333,8 +383,10 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
     url = urlsplit(public_url)
     origin = f"{url.scheme}://{url.netloc}"
     secure = url.scheme == "https"
-    submissions = Submissions()
+    submissions = Submissions(get_settings().bot_token)
     login_lock = asyncio.Lock()
+    limiter = LoginLimit()
+    proxies = {v.strip() for v in get_settings().trusted_proxy_ips.split(",") if v.strip()}
 
     @web.middleware
     async def cabinet(request, handler):
@@ -350,35 +402,44 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
                 response = await handler(request)
             else:
                 token = request.cookies.get(COOKIE, "")
-                employee_id = auth.user(token)
+                if not token:
+                    raise web.HTTPSeeOther("/app/login")
+                async with async_session_factory() as lookup:
+                    employee_id = await auth.user(lookup, token)
                 if employee_id is None or not await is_allowed(employee_id):
                     raise web.HTTPSeeOther("/app/login")
                 async with async_session_factory() as db:
                     landlord = await landlord_id(db, employee_id)
                     if landlord is None:
                         raise web.HTTPServiceUnavailable(text="Рабочая база ещё не настроена.")
-                    request["db"], request["landlord"] = db, landlord
-                    request["new_submission"] = lambda purpose="": submissions.begin(token, purpose)
-                    request["valid_submission"] = lambda key: submissions.valid(token, key, request.path)
-                    request["take_submission"] = lambda key: submissions.take(token, key)
-                    if request.path.startswith("/app/settings"):
-                        request["is_admin"] = await is_admin(db, employee_id)
+                    request[ctx.db], request[ctx.landlord] = db, landlord
+                    request[ctx.new_submission] = lambda purpose="": submissions.begin(token, purpose)
+                    request[ctx.valid_submission] = lambda key: submissions.valid(token, key, request.path)
+                    if request.path.startswith(("/app/settings", "/app/directory/landlord/")):
+                        request[ctx.is_admin] = await is_admin(db, employee_id)
+                        if request.method == "POST" and not request[ctx.is_admin]:
+                            raise web.HTTPForbidden(text="Для изменения финансовых настроек нужны права администратора.")
                     if request.method == "POST":
-                        request["operator_id"] = await operator_id(db, employee_id)
+                        request[ctx.operator_id] = await operator_id(db, employee_id)
                     response = await handler(request)
-        except CapacityExceeded as exc:
-            response = page("Вход в кабинет", f'<p role="alert">{e(exc)}</p>', status=429)
         except web.HTTPException as exc:
             response = exc
+        response.headers["Content-Security-Policy"] = "object-src 'none'; base-uri 'none'; form-action 'self'"
+        if secure:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Robots-Tag"] = "noindex"
         # Браузер подставляет Origin: null для POST HTML-формы при no-referrer.
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Frame-Options"] = "SAMEORIGIN" if request.path == "/app/map/plan" else "DENY"
+        if isinstance(response, web.HTTPException):
+            raise response
         return response
 
     async def login_start(request):
+        if not limiter.allow(client_ip(request, proxies)):
+            raise web.HTTPTooManyRequests(headers={"Retry-After": "60"})
         data = await request.post()
         digest = digest_key(str(data.get("access_key", "")).strip())
         employee_id = None
@@ -388,13 +449,12 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         if employee_id is None or not await is_allowed(employee_id):
             return login("Ключ не подходит. Проверьте его или получите новый.", key_url=key_url)
         async with login_lock:
-            auth.ensure_capacity(employee_id)
             async with async_session_factory() as db:
                 messages = await consume_key(db, employee_id, digest)
                 if messages is None:
                     return login("Ключ уже использован или заменён. Получите новый через /webkey.", key_url=key_url)
+                session = await auth.open_session(db, employee_id)
                 await db.commit()
-            session = auth.open_session(employee_id)
         if cleanup_key_messages and messages.chat_id is not None:
             await cleanup_key_messages(messages.chat_id, messages.command_message_id, messages.key_message_id)
         response = web.HTTPSeeOther("/app/")
@@ -403,7 +463,8 @@ def mount(app: web.Application, auth: Auth, public_url: str, *, is_allowed, land
         return response
 
     async def logout(request):
-        auth.close_session(request.cookies.get(COOKIE, ""))
+        await auth.close_session(request[ctx.db], request.cookies.get(COOKIE, ""))
+        await request[ctx.db].commit()
         response = web.HTTPSeeOther("/app/login")
         response.del_cookie(COOKIE, path="/app/")
         return response

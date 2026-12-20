@@ -1,0 +1,15 @@
+# --- Telegram-бот ---
+aiogram==3.34.0
+aiohttp==3.14.5
+
+# --- База данных (PostgreSQL) ---
+SQLAlchemy[asyncio]==2.0.35
+asyncpg==0.29.0
+alembic==1.13.3
+
+# --- Конфигурация и валидация ---
+pydantic==2.9.2
+pydantic-settings==2.5.2
+
+# --- Планировщик ---
+APScheduler==3.10.4

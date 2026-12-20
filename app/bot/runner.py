@@ -16,7 +16,7 @@ from sqlalchemy import select
 from app.bot import karta_web
 from app.bot.access import AccessMiddleware, is_admin, is_allowed, landlord_id
 from app.config import get_settings
-from app.db.base import async_session_factory
+from app.db.base import async_session_factory, engine
 from app.db.models import User
 from app.scheduler.runner import build_scheduler
 from app.services.karta_link import base_url
@@ -75,11 +75,19 @@ def build_dispatcher(auth: Auth | None) -> Dispatcher:
 
 async def run() -> None:
     try:
+        await _serve()
+    finally:
+        await engine.dispose()
+
+
+async def _serve() -> None:
+    try:
         from app.scripts.bootstrap import bootstrap
 
         await bootstrap()
     except Exception:
         logger.exception("Не удалось выполнить первичную инициализацию (bootstrap)")
+        raise
 
     auth = None
     scheduler = build_scheduler()
@@ -113,9 +121,9 @@ async def run() -> None:
                           cleanup_key_messages=cleanup_key_messages)
                     web_runner = await karta_web.start(web_app)
                     if web_runner is None:
-                        auth = None
+                        raise RuntimeError("Веб-кабинет не запущен")
                 else:
-                    logger.error("Для кабинета задайте PUBLIC_BASE_URL с HTTPS или HTTP на localhost")
+                    raise ValueError("Для кабинета задайте PUBLIC_BASE_URL с HTTPS или HTTP на localhost")
 
             try:
                 await bot.set_my_commands([BotCommand(command="webkey", description="Получить ключ доступа")])

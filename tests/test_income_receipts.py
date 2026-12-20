@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app.db.enums import ChargeType, OrgType, TaxMode
 from app.db.models import Charge, Landlord, Lease, Payment, Premises, StandaloneReceipt, Tenant
-from app.services import billing_service, payment_service, report_service, reset_service
+from app.services import payment_service, report_service, reset_service
 
 
 @pytest_asyncio.fixture

@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - web-cabinet
+      - "audit/**"
   pull_request:
 
 permissions:
@@ -37,3 +38,60 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest -q
+      - run: python -m pip check
+      - run: python -m pip install ruff==0.17.7
+      - run: ruff check app alembic tests --select F
+      - run: bash -n deploy.sh
+      - name: Check clean database and model parity
+        run: |
+          export DATABASE_URL="$TEST_DATABASE_URL"
+          alembic upgrade head
+          alembic check
+          python -m app.scripts.bootstrap
+          python -m app.scripts.healthcheck
+      - name: Verify container build and unprivileged runtime
+        run: |
+          docker build -t arenda-ci .
+          docker run --rm arenda-ci python -c "import os, app.bot.runner; assert os.geteuid() != 0"
+      - name: Smoke test Compose with isolated PostgreSQL
+        run: |
+          printf '%s\n' DB_USER=ci DB_PASSWORD=ci_synthetic DB_NAME=compose_test WEB_ENABLED=false > .env
+          docker compose config --quiet
+          docker compose up -d --wait db
+          docker compose run --rm --build migrate
+          docker compose run --rm --build --no-deps bot python -m app.scripts.bootstrap
+          docker compose run --rm --no-deps bot python -m app.scripts.healthcheck
+          docker compose run --rm --no-deps bot python -m app.scripts.check_finances
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pip-audit
+      - run: pip-audit -r requirements.txt
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan current files and newly introduced objects
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ || -z "$BASE" ]]; then BASE=$(git merge-base origin/main HEAD); fi
+          python ops/check_secrets.py "$BASE"
+          python -m pip install detect-secrets==1.5.0
+          if ! git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline >/dev/null 2>&1; then
+            echo "Secret scan failed. Review privately on a trusted machine."
+            exit 1
+          fi
+      - name: Validate standalone reverse proxy example
+        run: |
+          openssl req -new -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=rent.example.org -keyout "$RUNNER_TEMP/arenda.key" -out "$RUNNER_TEMP/arenda.crt"
+          docker run --rm -v "$PWD/ops/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$RUNNER_TEMP/arenda.key:/etc/nginx/arenda.key:ro" \
+            -v "$RUNNER_TEMP/arenda.crt:/etc/nginx/arenda.crt:ro" nginx:alpine nginx -t

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Обновление до самой свежей версии и перезапуск (сервер и Mac).
 #
-#   ./deploy.sh — все сервисы (db, migrate, bot); лишние старые контейнеры (api, n8n) останавливаются
+#   ./deploy.sh — все сервисы (db, migrate, bot); данные и сторонние контейнеры сохраняются
 #
 # Всегда берёт ветку main с GitHub (другую — DEPLOY_BRANCH=имя ./deploy.sh),
 # пересобирает образы с номером версии и проверяет, что запущен именно этот коммит.
@@ -19,6 +19,7 @@ docker info >/dev/null 2>&1 || die "Docker не запущен (на Mac: open -
 [ -f .env ] || die "Нет файла .env. Восстановите настройки окружения на сервере."
 
 say "Скачиваю обновления с GitHub (ветка $BRANCH)"
+git check-ref-format --branch "$BRANCH" >/dev/null || die "Некорректная ветка."
 git fetch origin --prune
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -66,7 +67,7 @@ say "Версия: $GIT_BRANCH@$GIT_COMMIT — $(git log -1 --format='%s')"
 
 # ${1+"$@"} — пустой список аргументов безопасен и в старом bash 3.2 (macOS) при set -u
 say "Собираю и запускаю${1+: $*}"
-docker compose up -d --build --remove-orphans ${1+"$@"}
+docker compose up -d --build --wait --wait-timeout 180 ${1+"$@"}
 
 say "Состояние сервисов"
 docker compose ps

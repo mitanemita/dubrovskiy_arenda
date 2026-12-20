@@ -17,9 +17,9 @@ async def lease(session):
     landlord = Landlord(name="ИП Иванов", type=OrgType.ip, inn="710000000000", tax_mode=TaxMode.ausn)
     session.add(landlord)
     await session.flush()
-    await settings_service.ensure_defaults(session, landlord.id)
+    await settings_service.ensure_defaults(session, landlord.id, effective=date(2026, 1, 1))
     # Фиксируем коэффициент = 1.0, чтобы суммы в тестах не зависели от значения по умолчанию
-    await settings_service.set_setting(session, landlord.id, "electricity_coeff", "1.0")
+    await settings_service.set_setting(session, landlord.id, "electricity_coeff", "1.0", effective=date(2026, 1, 1))
 
     premises = Premises(landlord_id=landlord.id, label="Склад №3", address="г. Узловая, ул. Складская, 3")
     session.add(premises)
@@ -98,7 +98,7 @@ async def test_partial_payment_then_full(session, lease):
 
 
 async def test_penalty_on_full_amount(session, lease):
-    await settings_service.set_setting(session, (await billing_service._landlord_id_for_lease(session, lease)), "penalty_enabled", "1")
+    await settings_service.set_setting(session, (await billing_service._landlord_id_for_lease(session, lease)), "penalty_enabled", "1", effective=date(2026, 1, 1))
     period = date(2026, 4, 1)
     await billing_service.create_rent_charge(session, lease, period)
     await billing_service.create_electricity_charge(session, lease, period)
@@ -132,8 +132,8 @@ async def test_penalty_uses_rate_from_settings(session, lease):
     await billing_service.create_rent_charge(session, lease, period)
     await session.flush()
     landlord_id = (await session.get(Tenant, lease.tenant_id)).landlord_id
-    await settings_service.set_setting(session, landlord_id, "penalty_rate", "0.1")
-    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "1")
+    await settings_service.set_setting(session, landlord_id, "penalty_rate", "0.1", effective=date(2026, 1, 1))
+    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "1", effective=date(2026, 1, 1))
     await session.flush()
 
     penalty = await billing_service.upsert_penalty_charge(session, lease, period, today=date(2026, 4, 15))
@@ -211,11 +211,11 @@ async def test_penalty_disabled_by_default_and_reenabled(session, lease):
     await session.flush()
     assert await billing_service.upsert_penalty_charge(session, lease, period, date(2026, 4, 12)) is None
     landlord_id = await billing_service._landlord_id_for_lease(session, lease)
-    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "1")
+    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "1", effective=date(2026, 1, 1))
     await session.flush()
     penalty = await billing_service.upsert_penalty_charge(session, lease, period, date(2026, 4, 12))
     assert penalty.amount == Decimal("1750.00")
-    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "0")
+    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "0", effective=date(2026, 1, 1))
     await session.flush()
     assert await billing_service.upsert_penalty_charge(session, lease, period, date(2026, 4, 15)) is None
     assert penalty.amount == Decimal("1750.00")
@@ -241,7 +241,7 @@ async def test_reset_one_month_preserves_other_months_and_shared_payment(session
     april = await billing_service.create_rent_charge(session, lease, date(2026, 4, 1))
     may = await billing_service.create_rent_charge(session, lease, date(2026, 5, 1))
     landlord_id = await billing_service._landlord_id_for_lease(session, lease)
-    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "1")
+    await settings_service.set_setting(session, landlord_id, "penalty_enabled", "1", effective=date(2026, 1, 1))
     await session.flush()
     penalty = await billing_service.upsert_penalty_charge(session, lease, date(2026, 4, 1), date(2026, 4, 12))
     await session.flush()
@@ -285,3 +285,169 @@ async def test_reset_is_scoped_to_landlord(session, lease):
     await payment_service.pay_period(session, other_lease.id, date(2026, 4, 1), confirmed_by_id=None, today=date(2026, 4, 5))
     await reset_service.reset_finances(session, landlord_id, None, date(2026, 4, 10))
     assert other_charge.paid_amount == Decimal("3000")
+
+
+async def test_two_transactions_confirm_once(session, lease, postgres_engine):
+    import asyncio
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.db.models import Payment, PaymentAllocation
+
+    day = date(2026, 4, 1)
+    charge = await billing_service.create_rent_charge(session, lease, day)
+    payment = await payment_service.register_payment(session, lease.id, Decimal("10.005"))
+    await session.commit()
+    factory = async_sessionmaker(postgres_engine, autoflush=False)
+    barrier = asyncio.Barrier(2)
+
+    async def confirm():
+        async with factory.begin() as db:
+            row = await db.get(Payment, payment.id)
+            await db.get(Charge, charge.id)
+            await barrier.wait()
+            try:
+                return (await payment_service.confirm_payment(db, row, None, day))["allocated"]
+            except ValueError as exc:
+                assert "уже обработан" in str(exc)
+                return None
+
+    results = await asyncio.wait_for(asyncio.gather(confirm(), confirm()), 10)
+    assert set(results) == {Decimal("10.01"), None}
+    await session.refresh(charge)
+    assert charge.paid_amount == Decimal("10.01")
+    assert (await session.scalars(select(PaymentAllocation.amount))).all() == [charge.paid_amount]
+
+
+async def test_concurrent_period_and_expenses(session, lease, postgres_engine):
+    import asyncio
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.services import expense_service
+
+    owner = await session.scalar(select(Tenant.landlord_id).where(Tenant.id == lease.tenant_id))
+    await settings_service.set_setting(session, owner, "server_cost", "123.455", effective=date(2026, 1, 1))
+    await session.commit()
+    factory = async_sessionmaker(postgres_engine, autoflush=False)
+    day = date(2026, 4, 1)
+
+    async def create():
+        async with factory.begin() as db:
+            contract = await db.get(Lease, lease.id)
+            first = await billing_service.create_rent_charge(db, contract, day)
+            assert first is await billing_service.create_rent_charge(db, contract, day)
+            return await expense_service.generate_fixed_expenses(db, owner, day)
+
+    assert sum(await asyncio.wait_for(asyncio.gather(create(), create()), 10)) == 1
+    assert len((await session.scalars(select(Charge))).all()) == 1
+    assert (await expense_service.list_expenses(session, owner, day))[0].amount == Decimal("123.46")
+
+
+async def test_rollback_allocation_and_retry(session, lease, postgres_engine):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.db.models import Payment, PaymentAllocation
+
+    day = date(2026, 4, 1)
+    charge = await billing_service.create_rent_charge(session, lease, day)
+    await session.commit()
+    factory = async_sessionmaker(postgres_engine, autoflush=False)
+    async with factory() as db:
+        await payment_service.pay_period(db, lease.id, day, confirmed_by_id=None, today=day)
+        await db.flush()
+        # Closing without commit must roll back both the balance and the ledger.
+    await session.refresh(charge)
+    assert charge.paid_amount == 0
+    assert await session.scalar(select(Payment.id)) is None
+    assert await session.scalar(select(PaymentAllocation.id)) is None
+    assert await payment_service.pay_period(session, lease.id, day, confirmed_by_id=None, today=day) == charge.amount
+
+
+async def test_shared_meter_does_not_duplicate_consumption(session, lease):
+    other = Lease(tenant_id=lease.tenant_id, premises_id=lease.premises_id, contract_no="shared",
+                  contract_date=date(2026, 4, 1), rent_amount=Decimal("1000"))
+    session.add(other)
+    day = date(2026, 4, 15)
+    assert await billing_service.sync_electricity_charges(session, lease.premises_id, day, day) == []
+    assert await session.scalar(select(MeterReading.consumption)) == 120
+    assert await session.scalar(select(Charge.id)) is None
+    assert await billing_service.create_rent_charge(session, lease, day)
+    assert await billing_service.create_rent_charge(session, other, day)
+
+
+async def test_no_new_rent_outside_lease(session, lease):
+    lease.start_date = date(2026, 6, 1)
+    lease.end_date = date(2026, 6, 30)
+    for day in (date(2026, 5, 1), date(2026, 7, 1)):
+        with pytest.raises(ValueError):
+            await billing_service.create_rent_charge(session, lease, day)
+    assert await session.scalar(select(Charge.id)) is None
+
+
+async def test_reconciliation_detects_inconsistent_balance_without_repair(session, lease):
+    from app.scripts.check_finances import inspect_finances
+
+    charge = await billing_service.create_rent_charge(session, lease, date(2026, 4, 1))
+    await session.flush()
+    assert not any((await inspect_finances(session)).values())
+    charge.paid_amount = Decimal("123")
+    await session.flush()
+    assert (await inspect_finances(session))["charge_balance"] == 1
+    await session.refresh(charge)
+    assert charge.paid_amount == 123
+
+
+async def test_tariff_versions_and_unverified_past(session, lease):
+    from app.services import terms
+    owner = await billing_service._landlord_id_for_lease(session, lease)
+    april = date(2026, 4, 1)
+    assert await billing_service.electricity_total(session, lease, april) == 1680
+    await settings_service.set_setting(session, owner, "electricity_tariff", "20", effective=date(2026, 5, 1))
+    assert await billing_service.electricity_total(session, lease, april) == 1680
+    terms.record(session, owner, f"rent/{lease.id}", "60000", date(2026, 5, 1))
+    with pytest.raises(terms.ReviewRequired):
+        await billing_service.create_rent_charge(session, lease, april)
+    assert (await billing_service.create_rent_charge(session, lease, date(2026, 5, 1))).amount == 60000
+
+
+async def test_penalty_partial_and_rate_change_requires_review(session, lease):
+    from app.db.models import Notification
+    owner = await billing_service._landlord_id_for_lease(session, lease)
+    april = date(2026, 4, 1)
+    await settings_service.set_setting(session, owner, "penalty_enabled", "1", effective=april)
+    rent = await billing_service.create_rent_charge(session, lease, april)
+    await session.flush()
+    await payment_service.pay_charge(session, rent, Decimal(10000), today=date(2026, 4, 7), confirmed_by_id=None)
+    penalty = await billing_service.upsert_penalty_charge(session, lease, april, date(2026, 4, 10))
+    assert penalty.amount == Decimal("1000")  # 40000 x 0.5% x 5
+    await settings_service.set_setting(session, owner, "penalty_rate", "1", effective=date(2026, 5, 1))
+    assert await billing_service.upsert_penalty_charge(session, lease, april, date(2026, 5, 10)) is None
+    assert penalty.amount == 1000
+    assert await session.scalar(select(Notification.id).where(Notification.type == "finance_review"))
+
+
+async def test_correct_opening_interval(session, lease):
+    from app.services.reading_service import upsert_reading
+    meter = await session.scalar(select(Meter).where(Meter.premises_id == lease.premises_id))
+    row = await upsert_reading(session, meter, period=date(2026, 4, 1), curr_value=Decimal("15340"))
+    assert row.prev_value == 15230 and row.consumption == 110
+
+
+async def test_orm_cannot_cascade_delete_lease(session, lease):
+    from sqlalchemy.exc import IntegrityError
+
+    await billing_service.create_rent_charge(session, lease, date(2026, 4, 1))
+    await session.flush()
+    with pytest.raises(IntegrityError):
+        await session.delete(lease)
+        await session.flush()
+    await session.rollback()
+
+
+async def test_historical_deadline_and_price(session, lease):
+    from app.services import terms
+    owner = (await session.get(Tenant, lease.tenant_id)).landlord_id
+    april, may = date(2026, 4, 1), date(2026, 5, 1)
+    for key, old, new in (("day", 4, 10), ("rent", 250, 300)):
+        terms.record(session, owner, f"{key}/{lease.id}", old, april)
+        terms.record(session, owner, f"{key}/{lease.id}", new, may)
+    first = await billing_service.create_rent_charge(session, lease, april)
+    second = await billing_service.create_rent_charge(session, lease, may)
+    assert (first.amount, first.due_date.day) == (250, 4)
+    assert (second.amount, second.due_date.day) == (300, 10)

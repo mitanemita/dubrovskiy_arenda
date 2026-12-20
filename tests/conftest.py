@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 # Configure app imports without inheriting a production DATABASE_URL.
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+os.environ["APP_ENV"] = "test"
+os.environ["ALLOW_TEST_RESET"] = "true"
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL or "postgresql+asyncpg://localhost/arenda_test"
 
 from app.db.base import Base

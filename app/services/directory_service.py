@@ -14,7 +14,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import LeaseStatus, OrgType
-from app.db.models import Charge, Landlord, Lease, Meter, Payment, Premises, PropertySite, Tenant
+from app.db.models import Charge, Landlord, Lease, Meter, MeterReading, Payment, Premises, PropertySite, Tenant
+from app.services import terms
+from app.domain.money import stored_amount
 from app.services.notification_service import close_lease_reminders
 
 # Реквизиты арендодателя, правимые через бота: поле -> (подпись, тип валидации)
@@ -291,6 +293,14 @@ async def end_expired_leases(session: AsyncSession, leases: list[Lease], today: 
     return len(expired)
 
 
+async def _check_owner(session: AsyncSession, tenant_id: int, premises_id: int) -> None:
+    match = select(Tenant.id).join(Premises, Premises.landlord_id == Tenant.landlord_id).where(
+        Tenant.id == tenant_id, Premises.id == premises_id
+    )
+    if await session.scalar(match) is None:
+        raise ValueError("Арендатор и помещение должны принадлежать одному арендодателю.")
+
+
 async def create_lease(
     session: AsyncSession,
     *,
@@ -309,10 +319,12 @@ async def create_lease(
     contract_no = contract_no.strip()
     if not contract_no:
         raise ValueError("Номер договора не может быть пустым.")
+    rent_amount = stored_amount(rent_amount)
     if rent_amount <= 0:
         raise ValueError("Сумма аренды должна быть больше нуля.")
     if not 1 <= payment_day <= 31:
         raise ValueError("День оплаты должен быть в диапазоне 1..31.")
+    await _check_owner(session, tenant_id, premises_id)
     litera = normalize_litera(litera)
     lease = Lease(
         tenant_id=tenant_id,
@@ -325,8 +337,10 @@ async def create_lease(
         status=LeaseStatus.active,
     )
     session.add(lease)
-    # Привязка арендатора к помещению -> помещение занято.
     await session.flush()
+    owner = await session.scalar(select(Tenant.landlord_id).where(Tenant.id == tenant_id))
+    terms.record(session, owner, f"rent/{lease.id}", rent_amount, contract_date)
+    terms.record(session, owner, f"day/{lease.id}", payment_day, contract_date)
     premises = await session.get(Premises, premises_id, with_for_update={"key_share": True})
     if premises is not None:
         premises.is_occupied = True
@@ -382,22 +396,33 @@ async def update_lease(
     premises_id: int | None = None,
 ) -> Lease | None:
     """Правит договор. При смене помещения освобождает старое и занимает новое."""
-    lease = await session.get(Lease, lease_id)
+    await session.flush()
+    lease = await session.get(Lease, lease_id, with_for_update=True, populate_existing=True)
     if lease is None:
         return None
+    owner = await session.scalar(select(Tenant.landlord_id).where(Tenant.id == lease.tenant_id))
+    effective = max(terms.month(), lease.contract_date.replace(day=1))
+    if premises_id is not None:
+        await _check_owner(session, lease.tenant_id, premises_id)
     if rent_amount is not None:
-        if rent_amount <= 0:
+        rent_amount = stored_amount(rent_amount)
+        if not rent_amount:
             raise ValueError("Сумма аренды должна быть больше нуля.")
-        lease.rent_amount = rent_amount
+        if lease.rent_amount != rent_amount:
+            terms.record(session, owner, f"rent/{lease.id}", rent_amount, effective)
+            lease.rent_amount = rent_amount
     if payment_day is not None:
         if not 1 <= payment_day <= 31:
             raise ValueError("День оплаты должен быть в диапазоне 1..31.")
-        lease.payment_day = payment_day
+        if lease.payment_day != payment_day:
+            terms.record(session, owner, f"day/{lease.id}", payment_day, effective)
+            lease.payment_day = payment_day
     if premises_id is not None and premises_id != lease.premises_id:
         old = lease.premises_id
         lease.premises_id = premises_id
         await session.flush()
         for affected_id in sorted((old, premises_id)):
+            terms.record(session, owner, f"move/{affected_id}", lease.id)
             await _sync_occupancy(session, affected_id)
     return lease
 
@@ -443,18 +468,24 @@ async def delete_tenant(session: AsyncSession, tenant_id: int) -> bool:
 
 
 async def delete_meter(session: AsyncSession, meter_id: int) -> bool:
-    meter = await session.get(Meter, meter_id)
+    await session.flush()
+    meter = await session.get(Meter, meter_id, with_for_update=True)
     if meter is None:
         return False
+    if await session.scalar(select(MeterReading.id).where(MeterReading.meter_id == meter_id).limit(1)):
+        raise ValueError("Нельзя удалить счётчик с показаниями.")
     await session.delete(meter)
     return True
 
 
 async def delete_premises(session: AsyncSession, premises_id: int) -> bool:
     """Удаляет помещение, если с ним не связаны договоры."""
-    premises = await session.get(Premises, premises_id)
+    await session.flush()
+    premises = await session.get(Premises, premises_id, with_for_update=True)
     if premises is None:
         return False
+    if await session.scalar(select(Meter.id).where(Meter.premises_id == premises_id).limit(1)):
+        raise ValueError("Сначала проверьте привязанные счётчики. Удалять можно только пустые.")
     has_lease = (await session.execute(
         select(Lease.id).where(Lease.premises_id == premises_id).limit(1)
     )).first() is not None
@@ -586,6 +617,9 @@ async def create_meter(
         coefficient=coefficient,
     )
     session.add(meter)
+    await session.flush()
+    owner = await session.scalar(select(Premises.landlord_id).where(Premises.id == premises_id))
+    terms.record(session, owner, f"meter/{meter.id}", coefficient if coefficient is not None else "default")
     return meter
 
 

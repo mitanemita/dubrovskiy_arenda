@@ -29,7 +29,7 @@ async def test_operator_passes(allow_only_111):
 
 
 
-async def test_bot_is_only_for_private_sign_in(allow_only_111, monkeypatch):
+async def test_bot_is_only_for_private_sign_in(allow_only_111, monkeypatch, session):
     from contextlib import asynccontextmanager
     from datetime import datetime, timezone
 
@@ -41,7 +41,8 @@ async def test_bot_is_only_for_private_sign_in(allow_only_111, monkeypatch):
     from app.web.auth import Auth
 
     auth = Auth()
-    signed_in = auth.open_session(111)
+    db = session
+    signed_in = await auth.open_session(db, 111)
     dispatcher = runner.build_dispatcher(auth)
     session = SimpleNamespace(commit=AsyncMock())
 
@@ -79,7 +80,7 @@ async def test_bot_is_only_for_private_sign_in(allow_only_111, monkeypatch):
         await dispatcher.feed_update(bot, update("/webkey"))
         issue.assert_awaited_once_with(session, 111)
         session.commit.assert_awaited_once()
-        assert auth.user(signed_in) == 111
+        assert await auth.user(db, signed_in) == 111
         record_messages.assert_awaited_once_with(session, "dr_personal-test-key", 111, 1, 2)
         answer.assert_awaited_once()
         assert "dr_personal-test-key" in answer.await_args.args[0]

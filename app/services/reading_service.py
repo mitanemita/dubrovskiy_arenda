@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.enums import DataSource
 from app.db.models import Meter, MeterReading
+from app.domain.money import stored_amount
 from app.domain.billing import consumption_from_readings
 from app.services.billing_service import period_start
 
@@ -42,18 +43,28 @@ async def upsert_reading(
     ручная корректировка через бота).
     """
     period = period_start(period)
+    curr_value = stored_amount(curr_value)
+    if prev_value is not None:
+        prev_value = stored_amount(prev_value)
+    if curr_value < 0 or (prev_value is not None and prev_value < 0):
+        raise ValueError("Показания не могут быть отрицательными.")
+    await session.flush()
+    await session.execute(select(Meter.id).where(Meter.id == meter.id).with_for_update())
     if prev_value is None:
         prev_value = await _previous_curr_value(session, meter.id, period)
     if prev_value is None:
-        # Самое раннее показание счётчика — начальное: точка отсчёта, расход 0.
-        prev_value = curr_value
+        # Preserve a documented opening balance on correction of the first interval.
+        opening = await session.scalar(select(MeterReading.prev_value).where(
+            MeterReading.meter_id == meter.id, MeterReading.period == period,
+            MeterReading.prev_value != MeterReading.curr_value))
+        prev_value = opening if opening is not None else curr_value
 
     consumption = consumption_from_readings(prev_value, curr_value)
 
     # Следующее по времени показание считает расход от этого — пересчитываем его.
     following = (
         await session.execute(
-            select(MeterReading)
+            select(MeterReading).execution_options(populate_existing=True)
             .where(MeterReading.meter_id == meter.id, MeterReading.period > period)
             .order_by(MeterReading.period)
             .limit(1)
@@ -67,7 +78,7 @@ async def upsert_reading(
 
     reading = (
         await session.execute(
-            select(MeterReading).where(
+            select(MeterReading).execution_options(populate_existing=True).where(
                 MeterReading.meter_id == meter.id, MeterReading.period == period
             )
         )

@@ -376,7 +376,6 @@ async def test_m_shows_database_area_without_plan_area(session, landlord):
 
 
 async def test_missing_or_ambiguous_area_does_not_invent_fact_rate(session, landlord):
-    from app.db.models import Tenant
 
     p = await _lease(session, landlord.id, litera="Д", label="Склад", rent="100000", tenant="Первый")
     html, _ = await karta_service.render_html(session, landlord.id)

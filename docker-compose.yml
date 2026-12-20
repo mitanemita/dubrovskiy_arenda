@@ -1,4 +1,9 @@
-# Сборка с версией: deploy.sh передаёт коммит/ветку/время (видно в /version бота)
+x-logging: &logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+# Сборка с версией: deploy.sh передаёт коммит/ветку/время (видно в журнале бота)
 x-build: &app-build
   context: .
   args:
@@ -8,6 +13,7 @@ x-build: &app-build
 
 services:
   db:
+    logging: *logs
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -24,6 +30,7 @@ services:
 
   # Одноразовое применение миграций Alembic (bot стартует после успеха)
   migrate:
+    logging: *logs
     build: *app-build
     command: alembic upgrade head
     env_file: .env
@@ -35,6 +42,7 @@ services:
 
   # Telegram-бот + планировщик (начисления, пеня, напоминания по задачам)
   bot:
+    logging: *logs
     build: *app-build
     restart: unless-stopped
     command: python -m app.bot.runner
@@ -43,7 +51,13 @@ services:
       DB_HOST: db
     # Страница «Карта базы» по ссылке (работает, только если в .env задан PUBLIC_BASE_URL)
     ports:
-      - "${KARTA_PORT:-8080}:${KARTA_PORT:-8080}"
+      - "${KARTA_BIND:-127.0.0.1}:${KARTA_PORT:-8080}:${KARTA_PORT:-8080}"
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.scripts.healthcheck"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 30s
     depends_on:
       migrate:
         condition: service_completed_successfully
