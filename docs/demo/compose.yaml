@@ -1,0 +1,74 @@
+# Only for the disposable portfolio sandbox. No production env_file or persistent volume.
+name: arenda-showcase
+x-demo: &demo
+  build:
+    context: ../..
+  networks: [isolated]
+  environment: &env
+    APP_ENV: test
+    ALLOW_TEST_RESET: "false"
+    DB_HOST: showcase-db
+    DB_PORT: "5432"
+    DB_NAME: showcase_test
+    DB_USER: showcase
+    DB_PASSWORD: ${DEMO_DB_PASSWORD:?Generate a temporary demo password}
+    TZ: Europe/Moscow
+    WEB_ENABLED: "false"
+
+services:
+  showcase-db:
+    image: postgres:16-alpine
+    command: ["postgres", "-c", "cluster_name=arenda_showcase"]
+    networks: [isolated]
+    tmpfs:
+      - /var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: showcase_test
+      POSTGRES_USER: showcase
+      POSTGRES_PASSWORD: ${DEMO_DB_PASSWORD:?Generate a temporary demo password}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "showcase", "-d", "showcase_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  prepare:
+    <<: *demo
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      showcase-db:
+        condition: service_healthy
+
+  seed:
+    <<: *demo
+    environment:
+      <<: *env
+      DEMO_OPERATOR_ID: ${DEMO_OPERATOR_ID:-}
+    volumes:
+      - ./seed.py:/app/seed.py:ro
+    command: ["python", "-m", "seed", "--empty-showcase-only"]
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+
+  cabinet:
+    <<: *demo
+    profiles: [web]
+    networks: [isolated, outbound]
+    environment:
+      <<: *env
+      WEB_ENABLED: "true"
+      PUBLIC_BASE_URL: http://127.0.0.1:18080
+      KARTA_PORT: "18080"
+      BOT_TOKEN: ${DEMO_BOT_TOKEN:-}
+      ADMIN_IDS: ${DEMO_ADMIN_ID:-}
+    ports: ["127.0.0.1:18080:18080"]
+    command: ["python", "-m", "app.bot.runner"]
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+
+networks:
+  isolated:
+    internal: true
+  outbound: {}

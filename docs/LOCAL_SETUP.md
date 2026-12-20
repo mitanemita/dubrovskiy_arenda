@@ -23,7 +23,7 @@
    - при установке оставьте галочку **Use WSL 2**;
    - если попросит — выполните в PowerShell от администратора `wsl --install` и перезагрузитесь;
    - запустите Docker Desktop и дождитесь зелёного статуса *Engine running*.
-3. **Python 3.11** (для режима B) — https://www.python.org/downloads/release/python-3119/
+3. **Python 3.11** (для режима B) — [установщик](https://www.python.org/downloads/release/python-3119/)
    (*Windows installer 64-bit*). На первом экране поставьте галочку **Add python.exe to PATH**.
    > Именно 3.11: на Python 3.13 библиотека `asyncpg==0.29` не устанавливается.
 4. **Редактор** — VS Code (https://code.visualstudio.com/) или любой другой.
@@ -56,56 +56,30 @@
 
 ## 2. Получение проекта
 
-Windows (PowerShell) и macOS (Терминал) одинаково:
+В новой директории загрузите согласованную ветку. Ниже показана база двух аудитов.
+
 ```bash
-git clone https://github.com/mitanemita/dubrovskiy_arenda.git
+git clone --branch audit/production-reliability --single-branch https://github.com/mitanemita/dubrovskiy_arenda.git
 cd dubrovskiy_arenda
-```
-> Актуальная версия — ветка `main` (она скачивается по умолчанию). Обновлять потом
-> командой `./deploy.sh db migrate bot` — см. `docs/MAC_COMMANDS.md`.
-
-Создать локальный `.env` в редакторе (сохранять в UTF-8) и заполнить минимум:
-
-```ini
-BOT_TOKEN=<токен ТЕСТОВОГО бота>
-ADMIN_IDS=<ваш Telegram ID>        # узнать у @userinfobot
-DB_USER=postgres
-DB_PASSWORD=localpass               # любой пароль для локальной БД
-DB_NAME=arenda
+git status --short --branch
+git rev-parse --short HEAD
 ```
 
----
+Если документация уже открыта в рабочей копии с этим кодом, повторное клонирование не требуется. Для съёмки перейдите к [одноразовому стенду](DEMO.md). Ветка с документацией может существовать только локально.
 
 ## 3. Режим A — всё в Docker
 
-```bash
-docker compose up -d --build
-```
-Первая сборка 3–10 минут. Миграции БД применяются автоматически (сервис `migrate`).
+В новой локальной копии скопируйте `.env.example` в `.env`, не заменяя существующий файл. Заполните значения по [таблице](DEPLOYMENT.md#компоненты-и-настройки). Используйте отдельного бота, отдельную БД и уникальное имя проекта Compose. Для локального кабинета задайте `APP_ENV=test`, `ALLOW_TEST_RESET=false`, `WEB_ENABLED=true`, `KARTA_BIND=127.0.0.1` и `PUBLIC_BASE_URL=http://127.0.0.1:8080`.
 
-Первичная инициализация (арендодатель, настройки) выполняется автоматически при старте
-бота. Ручной запуск при необходимости:
 ```bash
-docker compose run --rm bot python -m app.scripts.bootstrap
+docker compose config --quiet
+docker compose up -d --build --wait --wait-timeout 180
+docker compose ps -a
 ```
 
-Проверка:
-- Кабинет: получите ключ командой `/webkey` и откройте `/app/` по настроенному адресу.
-- Версия: [проверка в контейнере](MAC_COMMANDS.md#4-обновление-до-новой-версии).
+Миграции выполняет `migrate`, затем `bot` запускает bootstrap. Получите ключ через `/webkey` в личном чате и войдите по `http://127.0.0.1:8080/app/`. Без метаданных сборки версия в журнале может быть `unknown`. Для установки с явным SHA используйте [регламент](DEPLOYMENT.md#чистая-установка).
 
-Полезное:
-```bash
-docker compose logs -f bot
-```
-```bash
-docker compose ps
-```
-```bash
-docker compose down
-```
-(`down` останавливает, данные БД сохраняются в томе `pg_data`; `down -v` — удалит и данные.)
-
----
+Локальные журналы доступны через `docker compose logs --tail 50 bot`. Для остановки приложения выполните `docker compose stop bot`. [Команды macOS](MAC_COMMANDS.md).
 
 ## 4. Режим B — без Docker (тесты, карта, разработка)
 
@@ -116,10 +90,7 @@ Windows (PowerShell):
 py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
 ```
-Если PowerShell ругается на политику выполнения — один раз:
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-```
+Для запуска без активации используйте `.venv\Scripts\python.exe -m pip install -r requirements.txt` и аналогично вызывайте pytest через этот интерпретатор.
 
 macOS:
 ```bash
@@ -127,19 +98,19 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 ```
 
-Далее одинаково:
+В активном виртуальном окружении установите зависимости.
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 ### Тесты на PostgreSQL
 
-Запустите [временную базу для тестов](../README.md#разработка-и-тесты) и укажите её
+Запустите [временную базу для тестов](TESTING.md#запуск-с-нуля) и укажите её
 адрес в `TEST_DATABASE_URL`. Тесты создают отдельные схемы и удаляют их после прогона.
 
 ### Бот на локальной машине (по желанию)
 Нужен PostgreSQL, доступный на `localhost:5432` (сервис `db` из `docker-compose.yml` порт
-наружу не публикует). В `.env` оставить `DB_HOST=localhost`, затем:
+наружу не публикует). Убедитесь, что настроены отдельная локальная база, `DB_HOST=localhost`, тестовый бот и параметры веб-кабинета из режима A. Проверьте отсутствие посторонней `DATABASE_URL`.
 ```bash
 alembic upgrade head
 ```
@@ -156,7 +127,7 @@ python -m app.bot.runner
 
 Откройте раздел **Карта** в веб-кабинете запущенного приложения. Площади и готовность редактируются в карточке помещения.
 
-В Telegram карта доступна через **Учёт и финансы → Карта базы**.
+В Telegram доступны команды входа. Для просмотра карты нужен включённый веб-кабинет.
 
 ---
 
