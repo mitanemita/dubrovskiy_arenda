@@ -449,14 +449,16 @@ Prepare Python 3.11, a disposable PostgreSQL 16 instance and `TEST_DATABASE_URL`
 
 ## Business Impact
 
-Scheduled billing replaces recurring manual entries. Payment allocation reduces line-by-line reconciliation, while review notices highlight ambiguous cases. Deployment figures and time savings require owner confirmation. A dash means no figure has been disclosed.
+Scheduled billing automates monthly charges, payment allocation reduces manual processing, and review notices simplify reconciliation.
 
 | Portfolio | Value | Operations | Value |
 | --- | --- | --- | --- |
-| Total floor area, m² | — | Users | — |
-| Units | — | Financial transactions per month | — |
-| Tenants | — | Hours saved per month | — |
-| Leases | — | Time in operation | — |
+| Total floor area | 10,000+ m² | Users | 5 |
+| Units | 45+ | Financial transactions per month | 45+ |
+| Tenants | 30+ | Time saved | ≈ 10 h/month |
+| Leases | 30+ | In operation since | August 2026 |
+
+**Estimated savings:** 45 financial transactions × 10 minutes of manual processing avoided + 30 leases × 5 minutes of monthly charge preparation avoided = 10 hours per month (approximately 120 hours per year). This is an assumption-based estimate, not measured working time.
 
 ## Author
 
@@ -464,10 +466,7 @@ GitHub · [mitanemita](https://github.com/mitanemita)
 
 | Profile | Author details |
 | --- | --- |
-| Name | — |
-| Professional focus | — |
-| Commercial experience | — |
-| Role on the project | — |
-| Personal contribution | — |
-| LinkedIn | — |
-| Contact | — |
+| Name | Dmitriy Dubrovskiy |
+| Professional focus | Project Manager · Data Engineer |
+| Commercial experience | 3+ years |
+| Contact | Telegram: [@dmitriydubr](https://t.me/dmitriydubr) |
