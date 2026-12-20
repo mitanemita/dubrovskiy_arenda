@@ -37,8 +37,9 @@ Compare a room’s status with rent for the entire section. The full plan shows 
 [`server.py`](app/web/server.py) · [`karta_service.py`](app/services/karta_service.py) · [`test_karta_report.py`](tests/test_karta_report.py) · [Script](docs/VIDEO_GUIDE.md#shot-18)
 
 <!-- media:18-interactive-map -->
-<img src="docs/media/thumbnails/18-interactive-map.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/18-interactive-map.mp4"><img src="docs/media/thumbnails/18-interactive-map.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/18-interactive-map.mp4)
 <!-- /media:18-interactive-map -->
 
 <a name="demo-19"></a>
@@ -50,8 +51,9 @@ Edit a room’s condition and utilities directly on the floor plan. Each room ha
 [`technical.html`](app/karta/technical.html) · [`karta_service.py`](app/services/karta_service.py) · [`test_web_cabinet.py`](tests/test_web_cabinet.py) · [Script](docs/VIDEO_GUIDE.md#shot-19)
 
 <!-- media:19-technical-floor-plans -->
-<img src="docs/media/thumbnails/19-technical-floor-plans.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/19-technical-floor-plans.mp4"><img src="docs/media/thumbnails/19-technical-floor-plans.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/19-technical-floor-plans.mp4)
 <!-- /media:19-technical-floor-plans -->
 
 ## Results
@@ -78,8 +80,9 @@ Follow one unit through a lease, a charge, a payment allocation and the month-en
 [`server.py`](app/web/server.py) · [`report_service.py`](app/services/report_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-00)
 
 <!-- media:00-project-overview -->
-<img src="docs/media/thumbnails/00-project-overview.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/00-project-overview.mp4"><img src="docs/media/thumbnails/00-project-overview.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/00-project-overview.mp4)
 <!-- /media:00-project-overview -->
 
 ## Features
@@ -126,7 +129,7 @@ A `Lease` connects a `Tenant` to `Premises`. A `PaymentAllocation` links each po
 
 ## Modules
 
-Covers are ready for 21 video demos; recording publication is pending. Sections 23–25 are written walkthroughs. [Recording scripts](docs/VIDEO_GUIDE.md) · [Checklist and paths](docs/VIDEO_CHECKLIST.md)
+21 video demos are available through clickable covers. Portrait phone recordings are published as MP4. Sections 23–25 are written walkthroughs. [Recording scripts](docs/VIDEO_GUIDE.md) · [Checklist and paths](docs/VIDEO_CHECKLIST.md)
 
 <details>
 <summary><strong>01–06 · Dashboard and leases</strong></summary>
@@ -140,8 +143,9 @@ An operator requests a single-use key in a private chat. PostgreSQL stores diges
 [`runner.py`](app/bot/runner.py) · [`keys.py`](app/web/keys.py) · [`auth.py`](app/web/auth.py) · [Script](docs/VIDEO_GUIDE.md#shot-01)
 
 <!-- media:01-authorization -->
-<img src="docs/media/thumbnails/01-authorization.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/01-authorization.mp4"><img src="docs/media/thumbnails/01-authorization.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/01-authorization.mp4)
 <!-- /media:01-authorization -->
 
 <a name="demo-02"></a>
@@ -153,8 +157,9 @@ The operator sees receipts, expenses, electricity charges and outstanding debt. 
 [`server.py`](app/web/server.py) · [`directory_service.py`](app/services/directory_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-02)
 
 <!-- media:02-dashboard -->
-<img src="docs/media/thumbnails/02-dashboard.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/02-dashboard.mp4"><img src="docs/media/thumbnails/02-dashboard.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/02-dashboard.mp4)
 <!-- /media:02-dashboard -->
 
 <a name="demo-03"></a>
@@ -166,8 +171,9 @@ Create a unit and filter vacancies. Occupancy combines active leases, room group
 [`directory.py`](app/web/directory.py) · [`directory_service.py`](app/services/directory_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-03)
 
 <!-- media:03-premises -->
-<img src="docs/media/thumbnails/03-premises.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/03-premises.mp4"><img src="docs/media/thumbnails/03-premises.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/03-premises.mp4)
 <!-- /media:03-premises -->
 
 <a name="demo-04"></a>
@@ -179,8 +185,9 @@ Reuse one tenant across multiple leases. The directory validates identifier form
 [`directory.py`](app/web/directory.py) · [`directory_service.py`](app/services/directory_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-04)
 
 <!-- media:04-tenants -->
-<img src="docs/media/thumbnails/04-tenants.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/04-tenants.mp4"><img src="docs/media/thumbnails/04-tenants.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/04-tenants.mp4)
 <!-- /media:04-tenants -->
 
 <a name="demo-05"></a>
@@ -192,8 +199,9 @@ Bind a tenant to a building section and set rent, term and due day. The service 
 [`directory.py`](app/web/directory.py) · [`directory_service.py`](app/services/directory_service.py) · [`terms.py`](app/services/terms.py) · [Script](docs/VIDEO_GUIDE.md#shot-05)
 
 <!-- media:05-lease-management -->
-<img src="docs/media/thumbnails/05-lease-management.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/05-lease-management.mp4"><img src="docs/media/thumbnails/05-lease-management.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/05-lease-management.mp4)
 <!-- /media:05-lease-management -->
 
 <a name="demo-06"></a>
@@ -205,8 +213,9 @@ Extend a term or record a move-out. Ended leases move to history while their cha
 [`directory_service.py`](app/services/directory_service.py) · [`directory.py`](app/web/directory.py) · [Script](docs/VIDEO_GUIDE.md#shot-06)
 
 <!-- media:06-lease-lifecycle -->
-<img src="docs/media/thumbnails/06-lease-lifecycle.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/06-lease-lifecycle.mp4"><img src="docs/media/thumbnails/06-lease-lifecycle.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/06-lease-lifecycle.mp4)
 <!-- /media:06-lease-lifecycle -->
 
 </details>
@@ -223,8 +232,9 @@ Settle rent and electricity in one monthly payment. For an unrestricted receipt 
 [`payments.py`](app/web/payments.py) · [`payment_service.py`](app/services/payment_service.py) · [`allocation.py`](app/domain/allocation.py) · [Script](docs/VIDEO_GUIDE.md#shot-08)
 
 <!-- media:08-payment-allocation -->
-<img src="docs/media/thumbnails/08-payment-allocation.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/08-payment-allocation.mp4"><img src="docs/media/thumbnails/08-payment-allocation.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/08-payment-allocation.mp4)
 <!-- /media:08-payment-allocation -->
 
 <a name="demo-09"></a>
@@ -236,8 +246,9 @@ Collecting RUB 20,000 against RUB 50,000 leaves RUB 30,000 due. Excess from an u
 [`payments.py`](app/web/payments.py) · [`payment_service.py`](app/services/payment_service.py) · [`report_service.py`](app/services/report_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-09)
 
 <!-- media:09-partial-payments -->
-<img src="docs/media/thumbnails/09-partial-payments.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/09-partial-payments.mp4"><img src="docs/media/thumbnails/09-partial-payments.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/09-partial-payments.mp4)
 <!-- /media:09-partial-payments -->
 
 <a name="demo-10"></a>
@@ -249,8 +260,9 @@ Retry a receipt in a new form with the same external ID. A unique digest protect
 [`auth.py`](app/web/auth.py) · [`finance.py`](app/web/finance.py) · [`test_web_cabinet.py`](tests/test_web_cabinet.py) · [Script](docs/VIDEO_GUIDE.md#shot-10)
 
 <!-- media:10-payment-idempotency -->
-<img src="docs/media/thumbnails/10-payment-idempotency.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/10-payment-idempotency.mp4"><img src="docs/media/thumbnails/10-payment-idempotency.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/10-payment-idempotency.mp4)
 <!-- /media:10-payment-idempotency -->
 
 <a name="demo-11"></a>
@@ -262,8 +274,9 @@ Enter a cumulative reading. The billing service computes usage and applies the t
 [`billing_service.py`](app/services/billing_service.py) · [`billing.py`](app/domain/billing.py) · [`finance.py`](app/web/finance.py) · [Script](docs/VIDEO_GUIDE.md#shot-11)
 
 <!-- media:11-electricity -->
-<img src="docs/media/thumbnails/11-electricity.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/11-electricity.mp4"><img src="docs/media/thumbnails/11-electricity.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/11-electricity.mp4)
 <!-- /media:11-electricity -->
 
 <a name="demo-12"></a>
@@ -275,8 +288,9 @@ Register a meter and establish a baseline. Editing a reading validates adjacent 
 [`directory.py`](app/web/directory.py) · [`reading_service.py`](app/services/reading_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-12)
 
 <!-- media:12-meter-readings -->
-<img src="docs/media/thumbnails/12-meter-readings.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/12-meter-readings.mp4"><img src="docs/media/thumbnails/12-meter-readings.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/12-meter-readings.mp4)
 <!-- /media:12-meter-readings -->
 
 <a name="demo-13"></a>
@@ -288,8 +302,9 @@ If a reading has no eligible lease or several candidates, the operator gets a re
 [`billing_service.py`](app/services/billing_service.py) · [`terms.py`](app/services/terms.py) · [`test_payment_flow.py`](tests/test_payment_flow.py) · [Script](docs/VIDEO_GUIDE.md#shot-13)
 
 <!-- media:13-electricity-review -->
-<img src="docs/media/thumbnails/13-electricity-review.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review.mp4"><img src="docs/media/thumbnails/13-electricity-review.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review.mp4) · [Additional reconciliation recording](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review-extra.mp4)
 <!-- /media:13-electricity-review -->
 
 </details>
@@ -306,8 +321,9 @@ Record a repair for a chosen month. Manual items can repeat while automatic expe
 [`expense_service.py`](app/services/expense_service.py) · [`finance.py`](app/web/finance.py) · [Script](docs/VIDEO_GUIDE.md#shot-14)
 
 <!-- media:14-expenses -->
-<img src="docs/media/thumbnails/14-expenses.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/14-expenses.mp4"><img src="docs/media/thumbnails/14-expenses.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/14-expenses.mp4)
 <!-- /media:14-expenses -->
 
 <a name="demo-15"></a>
@@ -319,8 +335,9 @@ Record a receipt without assigning it to a tenant. It increases monthly income w
 [`finance.py`](app/web/finance.py) · [`report_service.py`](app/services/report_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-15)
 
 <!-- media:15-standalone-receipts -->
-<img src="docs/media/thumbnails/15-standalone-receipts.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/15-standalone-receipts.mp4"><img src="docs/media/thumbnails/15-standalone-receipts.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/15-standalone-receipts.mp4)
 <!-- /media:15-standalone-receipts -->
 
 <a name="demo-16"></a>
@@ -332,8 +349,9 @@ Correct a charge or an expense with a reason. The same transaction records the o
 [`payments.py`](app/web/payments.py) · [`adjustment_service.py`](app/services/adjustment_service.py) · [`test_expenses_adjustments.py`](tests/test_expenses_adjustments.py) · [Script](docs/VIDEO_GUIDE.md#shot-16)
 
 <!-- media:16-financial-adjustments -->
-<img src="docs/media/thumbnails/16-financial-adjustments.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/16-financial-adjustments.mp4"><img src="docs/media/thumbnails/16-financial-adjustments.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/16-financial-adjustments.mp4)
 <!-- /media:16-financial-adjustments -->
 
 </details>
@@ -350,8 +368,9 @@ Assign a task, set a deadline and complete selected items. The service records c
 [`tasks.py`](app/web/tasks.py) · [`task_service.py`](app/services/task_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-20)
 
 <!-- media:20-task-management -->
-<img src="docs/media/thumbnails/20-task-management.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/20-task-management.mp4"><img src="docs/media/thumbnails/20-task-management.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/20-task-management.mp4)
 <!-- /media:20-task-management -->
 
 <a name="demo-21"></a>
@@ -363,8 +382,9 @@ Open a task from its reminder. Scheduled jobs enqueue notifications and the inbo
 [`jobs.py`](app/scheduler/jobs.py) · [`notification_service.py`](app/services/notification_service.py) · [`tasks.py`](app/web/tasks.py) · [Script](docs/VIDEO_GUIDE.md#shot-21)
 
 <!-- media:21-notifications -->
-<img src="docs/media/thumbnails/21-notifications.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/21-notifications.mp4"><img src="docs/media/thumbnails/21-notifications.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/21-notifications.mp4)
 <!-- /media:21-notifications -->
 
 <a name="demo-22"></a>
@@ -376,8 +396,9 @@ An administrator changes a tariff. The next calculation selects the latest obser
 [`settings.py`](app/web/settings.py) · [`terms.py`](app/services/terms.py) · [`test_payment_flow.py`](tests/test_payment_flow.py) · [Script](docs/VIDEO_GUIDE.md#shot-22)
 
 <!-- media:22-financial-settings -->
-<img src="docs/media/thumbnails/22-financial-settings.jpg" alt="Demonstration cover" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/22-financial-settings.mp4"><img src="docs/media/thumbnails/22-financial-settings.jpg" alt="Open or download video" width="240"></a>
 
+[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/22-financial-settings.mp4)
 <!-- /media:22-financial-settings -->
 
 <a name="demo-23"></a>
