@@ -1,30 +1,210 @@
-[Русский](README.md) · **English**
+<!-- Автор: Дубровский Дмитрий · Telegram: @dmitriydubr -->
+<!-- AUTHOR-SIG-ENC:U2FsdGVkX1+MQGrz3z2dgEzRs5kx/M605iZnT5budH3EXLH0+hs4JCof1I8HUf8fopp/rgnt+jbFhiW+Evi47NytdxJsvwvpTg4QOLxnppz0Zj8t29zYOE/Ip1ZmSCreiz/CC4dB9dVCMdI48HD+2g== -->
 
-# Dubrovskiy Arenda
+<p align="center">
+  <a href="README.md">Русский</a> · <strong>English</strong>
+</p>
 
-**Commercial Real Estate Management & Financial Automation Platform**
+<p align="center">
+  <img src="docs/media/cards/hero.jpg" alt="Property map, keys and payment split" width="880">
+</p>
 
-[![Tests · main](https://github.com/mitanemita/dubrovskiy_arenda/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/mitanemita/dubrovskiy_arenda/actions/workflows/tests.yml?query=branch%3Amain)
-![Python 3.11](https://img.shields.io/badge/Python-3.11-326a9c)
-![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-365d78)
-![SQLAlchemy 2 async](https://img.shields.io/badge/SQLAlchemy-2_async-8b4744)
-![Docker Compose](https://img.shields.io/badge/Docker-Compose-167990)
+<h1 align="center">Dubrovskiy Arenda</h1>
 
-**In development:** automated intake of payment receipts through n8n.
+<p align="center">
+  <strong>Commercial real estate management and financial automation</strong><br>
+  A web cabinet for units, leases, payments, the site map and team tasks.
+</p>
 
-A commercial real estate ERP for one landlord and multiple operators. Staff manage space, leases, billing and operational tasks in a web dashboard. Telegram provides single-use sign-in keys.
+<p align="center">
+  <a href="https://github.com/mitanemita/dubrovskiy_arenda/actions/workflows/tests.yml?query=branch%3Amain"><img src="https://github.com/mitanemita/dubrovskiy_arenda/actions/workflows/tests.yml/badge.svg?branch=main" alt="Tests · main"></a>
+  <img src="https://img.shields.io/badge/Python-3.11-326a9c" alt="Python 3.11">
+  <img src="https://img.shields.io/badge/PostgreSQL-16-365d78" alt="PostgreSQL 16">
+  <img src="https://img.shields.io/badge/SQLAlchemy-2_async-8b4744" alt="SQLAlchemy 2 async">
+  <img src="https://img.shields.io/badge/Docker-Compose-167990" alt="Docker Compose">
+</p>
 
-The interactive property map is the main view of the site: rooms on the floor plan, the building section, the lease, the rent, room condition and utilities.
+<p align="center">
+  <a href="#demo">Demo</a> ·
+  <a href="#interactive-map">Map</a> ·
+  <a href="#results">Results</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#modules">Modules</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#business-impact">Impact</a> ·
+  <a href="#author">Author</a>
+</p>
 
-**What happens when one transfer covers rent and electricity?** The system records one payment and links its allocations to individual charges. A partial payment leaves a visible balance. Unallocated funds enter the monthly total separately. When two leases could claim the same meter reading, the system flags the period for review.
+> **In development:** automated intake of payment receipts through n8n.
 
-[Map](#interactive-map) · [Results](#results) · [Overview](#demo-00) · [Features](#features) · [Architecture](#architecture) · [Modules](#modules) · [Quick start](#quick-start) · [Testing](#testing) · [Business impact](#business-impact) · [Author](#author)
+Several operators of one landlord run the site in a single cabinet. Telegram issues a sign-in key. A payment is stored once: allocations link it to charges, a partial payment leaves a visible balance, and unallocated funds enter the monthly total separately.
+
+<table>
+<tr>
+<td align="center" width="50%"><strong>10,000+ m²</strong><br><sub>site area</sub></td>
+<td align="center" width="50%"><strong>45+ units</strong><br><sub>30+ leases</sub></td>
+</tr>
+<tr>
+<td align="center" width="50%"><strong>≈ 35 h/month</strong><br><sub>estimated time saved</sub></td>
+<td align="center" width="50%"><strong>since August 2026</strong><br><sub>in operation</sub></td>
+</tr>
+</table>
+
+<a name="demo"></a>
+
+## Demo gallery
+
+Click a card to open the screen recording.
+
+<table>
+<tr>
+<td align="center" width="33%" valign="top">
+<!-- media:00-project-overview -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/00-project-overview.mp4"><img src="docs/media/cards/00-project-overview.jpg" alt="Watch “Project walkthrough”" width="176" height="176"></a>
+<!-- /media:00-project-overview -->
+<br><strong>00 · Project walkthrough</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:01-authorization -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/01-authorization.mp4"><img src="docs/media/cards/01-authorization.jpg" alt="Watch “Telegram sign-in”" width="176" height="176"></a>
+<!-- /media:01-authorization -->
+<br><strong>01 · Telegram sign-in</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:02-dashboard -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/02-dashboard.mp4"><img src="docs/media/cards/02-dashboard.jpg" alt="Watch “Dashboard and deadlines”" width="176" height="176"></a>
+<!-- /media:02-dashboard -->
+<br><strong>02 · Dashboard and deadlines</strong>
+</td>
+</tr>
+<tr>
+<td align="center" width="33%" valign="top">
+<!-- media:03-premises -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/03-premises.mp4"><img src="docs/media/cards/03-premises.jpg" alt="Watch “Units and occupancy”" width="176" height="176"></a>
+<!-- /media:03-premises -->
+<br><strong>03 · Units and occupancy</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:04-tenants -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/04-tenants.mp4"><img src="docs/media/cards/04-tenants.jpg" alt="Watch “Tenant records”" width="176" height="176"></a>
+<!-- /media:04-tenants -->
+<br><strong>04 · Tenant records</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:05-lease-management -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/05-lease-management.mp4"><img src="docs/media/cards/05-lease-management.jpg" alt="Watch “Lease management”" width="176" height="176"></a>
+<!-- /media:05-lease-management -->
+<br><strong>05 · Lease management</strong>
+</td>
+</tr>
+<tr>
+<td align="center" width="33%" valign="top">
+<!-- media:06-lease-lifecycle -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/06-lease-lifecycle.mp4"><img src="docs/media/cards/06-lease-lifecycle.jpg" alt="Watch “Lease lifecycle”" width="176" height="176"></a>
+<!-- /media:06-lease-lifecycle -->
+<br><strong>06 · Lease lifecycle</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:08-payment-allocation -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/08-payment-allocation.mp4"><img src="docs/media/cards/08-payment-allocation.jpg" alt="Watch “Payment allocation”" width="176" height="176"></a>
+<!-- /media:08-payment-allocation -->
+<br><strong>08 · Payment allocation</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:09-partial-payments -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/09-partial-payments.mp4"><img src="docs/media/cards/09-partial-payments.jpg" alt="Watch “Partial payments and excess funds”" width="176" height="176"></a>
+<!-- /media:09-partial-payments -->
+<br><strong>09 · Partial payments and excess funds</strong>
+</td>
+</tr>
+<tr>
+<td align="center" width="33%" valign="top">
+<!-- media:10-payment-idempotency -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/10-payment-idempotency.mp4"><img src="docs/media/cards/10-payment-idempotency.jpg" alt="Watch “Duplicate prevention”" width="176" height="176"></a>
+<!-- /media:10-payment-idempotency -->
+<br><strong>10 · Duplicate prevention</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:11-electricity -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/11-electricity.mp4"><img src="docs/media/cards/11-electricity.jpg" alt="Watch “Electricity billing”" width="176" height="176"></a>
+<!-- /media:11-electricity -->
+<br><strong>11 · Electricity billing</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:12-meter-readings -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/12-meter-readings.mp4"><img src="docs/media/cards/12-meter-readings.jpg" alt="Watch “Meters and readings”" width="176" height="176"></a>
+<!-- /media:12-meter-readings -->
+<br><strong>12 · Meters and readings</strong>
+</td>
+</tr>
+<tr>
+<td align="center" width="33%" valign="top">
+<!-- media:13-electricity-review -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review.mp4"><img src="docs/media/cards/13-electricity-review.jpg" alt="Watch “Electricity review”" width="176" height="176"></a>
+<!-- /media:13-electricity-review -->
+<br><strong>13 · Electricity review</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:14-expenses -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/14-expenses.mp4"><img src="docs/media/cards/14-expenses.jpg" alt="Watch “Expenses”" width="176" height="176"></a>
+<!-- /media:14-expenses -->
+<br><strong>14 · Expenses</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:15-standalone-receipts -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/15-standalone-receipts.mp4"><img src="docs/media/cards/15-standalone-receipts.jpg" alt="Watch “Standalone receipts”" width="176" height="176"></a>
+<!-- /media:15-standalone-receipts -->
+<br><strong>15 · Standalone receipts</strong>
+</td>
+</tr>
+<tr>
+<td align="center" width="33%" valign="top">
+<!-- media:16-financial-adjustments -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/16-financial-adjustments.mp4"><img src="docs/media/cards/16-financial-adjustments.jpg" alt="Watch “Adjustments and audit trail”" width="176" height="176"></a>
+<!-- /media:16-financial-adjustments -->
+<br><strong>16 · Adjustments and audit trail</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:18-interactive-map -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/18-interactive-map.mp4"><img src="docs/media/cards/18-interactive-map.jpg" alt="Watch “Interactive property map”" width="176" height="176"></a>
+<!-- /media:18-interactive-map -->
+<br><strong>18 · Interactive property map</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:19-technical-floor-plans -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/19-technical-floor-plans.mp4"><img src="docs/media/cards/19-technical-floor-plans.jpg" alt="Watch “Floor plans and contours”" width="176" height="176"></a>
+<!-- /media:19-technical-floor-plans -->
+<br><strong>19 · Floor plans and contours</strong>
+</td>
+</tr>
+<tr>
+<td align="center" width="33%" valign="top">
+<!-- media:20-task-management -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/20-task-management.mp4"><img src="docs/media/cards/20-task-management.jpg" alt="Watch “Staff tasks”" width="176" height="176"></a>
+<!-- /media:20-task-management -->
+<br><strong>20 · Staff tasks</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:21-notifications -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/21-notifications.mp4"><img src="docs/media/cards/21-notifications.jpg" alt="Watch “Reminders”" width="176" height="176"></a>
+<!-- /media:21-notifications -->
+<br><strong>21 · Reminders</strong>
+</td>
+<td align="center" width="33%" valign="top">
+<!-- media:22-financial-settings -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/22-financial-settings.mp4"><img src="docs/media/cards/22-financial-settings.jpg" alt="Watch “Financial settings”" width="176" height="176"></a>
+<!-- /media:22-financial-settings -->
+<br><strong>22 · Financial settings</strong>
+</td>
+</tr>
+</table>
 
 <a name="interactive-map"></a>
 
 ## Interactive property map
 
-On the site plan an operator selects a room and sees its number, area, condition and utilities. A building section groups rooms for the lease: the tenant and rent belong to the contract, while area and condition belong to the individual room. Several contours can share one section, then be split again, or the section label can be cleared while the room stays on the plan. The active lease opens from the section. Room-card editing is shown in local preview build 2026.12.17.1 and is pending publication.
+On the site plan an operator selects a room and sees its number, area, condition and utilities. A building section groups rooms for the lease: the tenant and rent belong to the contract, while area and condition belong to the individual room. Several contours can share one section, then be split again, or the section label can be cleared while the room stays on the plan.
 
 [`technical.html`](app/karta/technical.html) · [`karta_service.py`](app/services/karta_service.py) · [`server.py`](app/web/server.py)
 
@@ -32,29 +212,46 @@ On the site plan an operator selects a room and sees its number, area, condition
 
 ### 18 · Interactive property map
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:18-interactive-map -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/18-interactive-map.mp4"><img src="docs/media/cards/18-interactive-map.jpg" alt="Watch “Interactive property map”" width="120" height="120"></a>
+<!-- /media:18-interactive-map -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Compare a room’s status with rent for the entire section. The full plan shows floors, the selected room and its details.
 
 [`server.py`](app/web/server.py) · [`karta_service.py`](app/services/karta_service.py) · [`test_karta_report.py`](tests/test_karta_report.py) · [Script](docs/VIDEO_GUIDE.md#shot-18)
 
-<!-- media:18-interactive-map -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/18-interactive-map.mp4"><img src="docs/media/thumbnails/18-interactive-map.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/18-interactive-map.mp4)
-<!-- /media:18-interactive-map -->
+</td>
+</tr>
+</table>
 
 <a name="demo-19"></a>
 
 ### 19 · Floor plans and contours
 
-Edit a room’s condition and utilities directly on the floor plan. Each room has its own details. Group rooms under one section, split them again or clear the section label. Open the section’s active lease to review its tenant and rent.
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:19-technical-floor-plans -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/19-technical-floor-plans.mp4"><img src="docs/media/cards/19-technical-floor-plans.jpg" alt="Watch “Floor plans and contours”" width="120" height="120"></a>
+<!-- /media:19-technical-floor-plans -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
+Edit a room’s condition and utilities directly on the floor plan. Group rooms under one section, split them again or clear the section label.
 
 [`technical.html`](app/karta/technical.html) · [`karta_service.py`](app/services/karta_service.py) · [`test_web_cabinet.py`](tests/test_web_cabinet.py) · [Script](docs/VIDEO_GUIDE.md#shot-19)
 
-<!-- media:19-technical-floor-plans -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/19-technical-floor-plans.mp4"><img src="docs/media/thumbnails/19-technical-floor-plans.jpg" alt="Open or download video" width="240"></a>
+</td>
+</tr>
+</table>
 
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/19-technical-floor-plans.mp4)
-<!-- /media:19-technical-floor-plans -->
 
 ## Results
 
@@ -65,7 +262,7 @@ Edit a room’s condition and utilities directly on the floor plan. Each room ha
 | Data integrity | 27 sequential migrations and 11 read-only financial checks | [Schema](docs/DATABASE.md) · [Checks](app/scripts/check_finances.py) |
 | Build and quality gates | **3 of 3** jobs passed, including a Docker build and non-root UID check | [CI at `174afa9`](https://github.com/mitanemita/dubrovskiy_arenda/actions/runs/49766153277) |
 
-The badge follows `audit/production-reliability`. Metrics refer to the audit milestones above. The restore exercise used a synthetic database. Detailed guides and the operator interface are in Russian.
+The badge follows `main`. Metrics refer to the audit milestones above. The restore exercise used a synthetic database. Detailed guides and the operator interface are in Russian.
 
 ### Performance & SQL Optimization
 
@@ -73,17 +270,26 @@ The reporting service fetches charges in batches and aggregates usage and bill t
 
 <a name="demo-00"></a>
 
-## 00 · Project walkthrough
+### 00 · Project walkthrough
+
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:00-project-overview -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/00-project-overview.mp4"><img src="docs/media/cards/00-project-overview.jpg" alt="Watch “Project walkthrough”" width="120" height="120"></a>
+<!-- /media:00-project-overview -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
 
 Follow one unit through a lease, a charge, a payment allocation and the month-end balance. The dashboard and the detailed report use the same reporting service.
 
 [`server.py`](app/web/server.py) · [`report_service.py`](app/services/report_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-00)
 
-<!-- media:00-project-overview -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/00-project-overview.mp4"><img src="docs/media/thumbnails/00-project-overview.jpg" alt="Open or download video" width="240"></a>
+</td>
+</tr>
+</table>
 
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/00-project-overview.mp4)
-<!-- /media:00-project-overview -->
 
 ## Features
 
@@ -129,94 +335,143 @@ A `Lease` connects a `Tenant` to `Premises`. A `PaymentAllocation` links each po
 
 ## Modules
 
-21 video demos are available through clickable covers. Portrait phone recordings are published as MP4. Sections 23–25 are written walkthroughs. [Recording scripts](docs/VIDEO_GUIDE.md) · [Checklist and paths](docs/VIDEO_CHECKLIST.md)
+Detailed walkthroughs. The thumbnail on the left opens the same recording. [Recording scripts](docs/VIDEO_GUIDE.md) · [Checklist and paths](docs/VIDEO_CHECKLIST.md)
 
-<details>
+<details open>
 <summary><strong>01–06 · Dashboard and leases</strong></summary>
 
 <a name="demo-01"></a>
 
 ### 01 · Telegram sign-in
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:01-authorization -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/01-authorization.mp4"><img src="docs/media/cards/01-authorization.jpg" alt="Watch “Telegram sign-in”" width="120" height="120"></a>
+<!-- /media:01-authorization -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 An operator requests a single-use key in a private chat. PostgreSQL stores digests and a successful sign-in replaces the previous session.
 
 [`runner.py`](app/bot/runner.py) · [`keys.py`](app/web/keys.py) · [`auth.py`](app/web/auth.py) · [Script](docs/VIDEO_GUIDE.md#shot-01)
 
-<!-- media:01-authorization -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/01-authorization.mp4"><img src="docs/media/thumbnails/01-authorization.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/01-authorization.mp4)
-<!-- /media:01-authorization -->
+</td>
+</tr>
+</table>
 
 <a name="demo-02"></a>
 
 ### 02 · Dashboard and deadlines
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:02-dashboard -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/02-dashboard.mp4"><img src="docs/media/cards/02-dashboard.jpg" alt="Watch “Dashboard and deadlines”" width="120" height="120"></a>
+<!-- /media:02-dashboard -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 The operator sees receipts, expenses, electricity charges and outstanding debt. The expiry query links upcoming deadlines to lease records.
 
 [`server.py`](app/web/server.py) · [`directory_service.py`](app/services/directory_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-02)
 
-<!-- media:02-dashboard -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/02-dashboard.mp4"><img src="docs/media/thumbnails/02-dashboard.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/02-dashboard.mp4)
-<!-- /media:02-dashboard -->
+</td>
+</tr>
+</table>
 
 <a name="demo-03"></a>
 
 ### 03 · Units and occupancy
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:03-premises -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/03-premises.mp4"><img src="docs/media/cards/03-premises.jpg" alt="Watch “Units and occupancy”" width="120" height="120"></a>
+<!-- /media:03-premises -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Create a unit and filter vacancies. Occupancy combines active leases, room groupings and the stored occupancy flag.
 
 [`directory.py`](app/web/directory.py) · [`directory_service.py`](app/services/directory_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-03)
 
-<!-- media:03-premises -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/03-premises.mp4"><img src="docs/media/thumbnails/03-premises.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/03-premises.mp4)
-<!-- /media:03-premises -->
+</td>
+</tr>
+</table>
 
 <a name="demo-04"></a>
 
 ### 04 · Tenant records
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:04-tenants -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/04-tenants.mp4"><img src="docs/media/cards/04-tenants.jpg" alt="Watch “Tenant records”" width="120" height="120"></a>
+<!-- /media:04-tenants -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Reuse one tenant across multiple leases. The directory validates identifier format and scopes record lookups to the landlord.
 
 [`directory.py`](app/web/directory.py) · [`directory_service.py`](app/services/directory_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-04)
 
-<!-- media:04-tenants -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/04-tenants.mp4"><img src="docs/media/thumbnails/04-tenants.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/04-tenants.mp4)
-<!-- /media:04-tenants -->
+</td>
+</tr>
+</table>
 
 <a name="demo-05"></a>
 
 ### 05 · Lease management
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:05-lease-management -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/05-lease-management.mp4"><img src="docs/media/cards/05-lease-management.jpg" alt="Watch “Lease management”" width="120" height="120"></a>
+<!-- /media:05-lease-management -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Bind a tenant to a building section and set rent, term and due day. The service updates occupancy and records the financial terms.
 
 [`directory.py`](app/web/directory.py) · [`directory_service.py`](app/services/directory_service.py) · [`terms.py`](app/services/terms.py) · [Script](docs/VIDEO_GUIDE.md#shot-05)
 
-<!-- media:05-lease-management -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/05-lease-management.mp4"><img src="docs/media/thumbnails/05-lease-management.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/05-lease-management.mp4)
-<!-- /media:05-lease-management -->
+</td>
+</tr>
+</table>
 
 <a name="demo-06"></a>
 
 ### 06 · Lease lifecycle
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:06-lease-lifecycle -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/06-lease-lifecycle.mp4"><img src="docs/media/cards/06-lease-lifecycle.jpg" alt="Watch “Lease lifecycle”" width="120" height="120"></a>
+<!-- /media:06-lease-lifecycle -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Extend a term or record a move-out. Ended leases move to history while their charges and payments remain accessible.
 
 [`directory_service.py`](app/services/directory_service.py) · [`directory.py`](app/web/directory.py) · [Script](docs/VIDEO_GUIDE.md#shot-06)
 
-<!-- media:06-lease-lifecycle -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/06-lease-lifecycle.mp4"><img src="docs/media/thumbnails/06-lease-lifecycle.jpg" alt="Open or download video" width="240"></a>
+</td>
+</tr>
+</table>
 
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/06-lease-lifecycle.mp4)
-<!-- /media:06-lease-lifecycle -->
 
 </details>
 
@@ -227,85 +482,134 @@ Extend a term or record a move-out. Ended leases move to history while their cha
 
 ### 08 · Payment allocation
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:08-payment-allocation -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/08-payment-allocation.mp4"><img src="docs/media/cards/08-payment-allocation.jpg" alt="Watch “Payment allocation”" width="120" height="120"></a>
+<!-- /media:08-payment-allocation -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Settle rent and electricity in one monthly payment. For an unrestricted receipt the allocator covers older balances first and persists each split.
 
 [`payments.py`](app/web/payments.py) · [`payment_service.py`](app/services/payment_service.py) · [`allocation.py`](app/domain/allocation.py) · [Script](docs/VIDEO_GUIDE.md#shot-08)
 
-<!-- media:08-payment-allocation -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/08-payment-allocation.mp4"><img src="docs/media/thumbnails/08-payment-allocation.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/08-payment-allocation.mp4)
-<!-- /media:08-payment-allocation -->
+</td>
+</tr>
+</table>
 
 <a name="demo-09"></a>
 
 ### 09 · Partial payments and excess funds
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:09-partial-payments -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/09-partial-payments.mp4"><img src="docs/media/cards/09-partial-payments.jpg" alt="Watch “Partial payments and excess funds”" width="120" height="120"></a>
+<!-- /media:09-partial-payments -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Collecting RUB 20,000 against RUB 50,000 leaves RUB 30,000 due. Excess from an unrestricted payment stays separate from the allocated amount.
 
 [`payments.py`](app/web/payments.py) · [`payment_service.py`](app/services/payment_service.py) · [`report_service.py`](app/services/report_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-09)
 
-<!-- media:09-partial-payments -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/09-partial-payments.mp4"><img src="docs/media/thumbnails/09-partial-payments.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/09-partial-payments.mp4)
-<!-- /media:09-partial-payments -->
+</td>
+</tr>
+</table>
 
 <a name="demo-10"></a>
 
 ### 10 · Duplicate prevention
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:10-payment-idempotency -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/10-payment-idempotency.mp4"><img src="docs/media/cards/10-payment-idempotency.jpg" alt="Watch “Duplicate prevention”" width="120" height="120"></a>
+<!-- /media:10-payment-idempotency -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Retry a receipt in a new form with the same external ID. A unique digest protects the receipt while a signed single-use nonce protects the form.
 
 [`auth.py`](app/web/auth.py) · [`finance.py`](app/web/finance.py) · [`test_web_cabinet.py`](tests/test_web_cabinet.py) · [Script](docs/VIDEO_GUIDE.md#shot-10)
 
-<!-- media:10-payment-idempotency -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/10-payment-idempotency.mp4"><img src="docs/media/thumbnails/10-payment-idempotency.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/10-payment-idempotency.mp4)
-<!-- /media:10-payment-idempotency -->
+</td>
+</tr>
+</table>
 
 <a name="demo-11"></a>
 
 ### 11 · Electricity billing
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:11-electricity -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/11-electricity.mp4"><img src="docs/media/cards/11-electricity.jpg" alt="Watch “Electricity billing”" width="120" height="120"></a>
+<!-- /media:11-electricity -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Enter a cumulative reading. The billing service computes usage and applies the tariff and multiplier for that month to the charge.
 
 [`billing_service.py`](app/services/billing_service.py) · [`billing.py`](app/domain/billing.py) · [`finance.py`](app/web/finance.py) · [Script](docs/VIDEO_GUIDE.md#shot-11)
 
-<!-- media:11-electricity -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/11-electricity.mp4"><img src="docs/media/thumbnails/11-electricity.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/11-electricity.mp4)
-<!-- /media:11-electricity -->
+</td>
+</tr>
+</table>
 
 <a name="demo-12"></a>
 
 ### 12 · Meters and readings
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:12-meter-readings -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/12-meter-readings.mp4"><img src="docs/media/cards/12-meter-readings.jpg" alt="Watch “Meters and readings”" width="120" height="120"></a>
+<!-- /media:12-meter-readings -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Register a meter and establish a baseline. Editing a reading validates adjacent values and updates the next interval.
 
 [`directory.py`](app/web/directory.py) · [`reading_service.py`](app/services/reading_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-12)
 
-<!-- media:12-meter-readings -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/12-meter-readings.mp4"><img src="docs/media/thumbnails/12-meter-readings.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/12-meter-readings.mp4)
-<!-- /media:12-meter-readings -->
+</td>
+</tr>
+</table>
 
 <a name="demo-13"></a>
 
 ### 13 · Electricity review
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:13-electricity-review -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review.mp4"><img src="docs/media/cards/13-electricity-review.jpg" alt="Watch “Electricity review”" width="120" height="120"></a>
+<!-- /media:13-electricity-review -->
+<br><sub>Watch video</sub><br><a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review-extra.mp4">Additional reconciliation recording</a>
+</td>
+<td valign="top">
+
 If a reading has no eligible lease or several candidates, the operator gets a review notice. The measurement remains available for reconciliation.
 
 [`billing_service.py`](app/services/billing_service.py) · [`terms.py`](app/services/terms.py) · [`test_payment_flow.py`](tests/test_payment_flow.py) · [Script](docs/VIDEO_GUIDE.md#shot-13)
 
-<!-- media:13-electricity-review -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review.mp4"><img src="docs/media/thumbnails/13-electricity-review.jpg" alt="Open or download video" width="240"></a>
+</td>
+</tr>
+</table>
 
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review.mp4) · [Additional reconciliation recording](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review-extra.mp4)
-<!-- /media:13-electricity-review -->
 
 </details>
 
@@ -316,43 +620,68 @@ If a reading has no eligible lease or several candidates, the operator gets a re
 
 ### 14 · Expenses
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:14-expenses -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/14-expenses.mp4"><img src="docs/media/cards/14-expenses.jpg" alt="Watch “Expenses”" width="120" height="120"></a>
+<!-- /media:14-expenses -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Record a repair for a chosen month. Manual items can repeat while automatic expenses are unique per landlord, category and month.
 
 [`expense_service.py`](app/services/expense_service.py) · [`finance.py`](app/web/finance.py) · [Script](docs/VIDEO_GUIDE.md#shot-14)
 
-<!-- media:14-expenses -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/14-expenses.mp4"><img src="docs/media/thumbnails/14-expenses.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/14-expenses.mp4)
-<!-- /media:14-expenses -->
+</td>
+</tr>
+</table>
 
 <a name="demo-15"></a>
 
 ### 15 · Standalone receipts
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:15-standalone-receipts -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/15-standalone-receipts.mp4"><img src="docs/media/cards/15-standalone-receipts.jpg" alt="Watch “Standalone receipts”" width="120" height="120"></a>
+<!-- /media:15-standalone-receipts -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Record a receipt without assigning it to a tenant. It increases monthly income without changing lease balances.
 
 [`finance.py`](app/web/finance.py) · [`report_service.py`](app/services/report_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-15)
 
-<!-- media:15-standalone-receipts -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/15-standalone-receipts.mp4"><img src="docs/media/thumbnails/15-standalone-receipts.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/15-standalone-receipts.mp4)
-<!-- /media:15-standalone-receipts -->
+</td>
+</tr>
+</table>
 
 <a name="demo-16"></a>
 
 ### 16 · Adjustments and audit trail
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:16-financial-adjustments -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/16-financial-adjustments.mp4"><img src="docs/media/cards/16-financial-adjustments.jpg" alt="Watch “Adjustments and audit trail”" width="120" height="120"></a>
+<!-- /media:16-financial-adjustments -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Correct a charge or an expense with a reason. The same transaction records the old and new values and the operator when available.
 
 [`payments.py`](app/web/payments.py) · [`adjustment_service.py`](app/services/adjustment_service.py) · [`test_expenses_adjustments.py`](tests/test_expenses_adjustments.py) · [Script](docs/VIDEO_GUIDE.md#shot-16)
 
-<!-- media:16-financial-adjustments -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/16-financial-adjustments.mp4"><img src="docs/media/thumbnails/16-financial-adjustments.jpg" alt="Open or download video" width="240"></a>
+</td>
+</tr>
+</table>
 
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/16-financial-adjustments.mp4)
-<!-- /media:16-financial-adjustments -->
 
 </details>
 
@@ -363,43 +692,68 @@ Correct a charge or an expense with a reason. The same transaction records the o
 
 ### 20 · Staff tasks
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:20-task-management -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/20-task-management.mp4"><img src="docs/media/cards/20-task-management.jpg" alt="Watch “Staff tasks”" width="120" height="120"></a>
+<!-- /media:20-task-management -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Assign a task, set a deadline and complete selected items. The service records completion time and checks revisions during bulk updates.
 
 [`tasks.py`](app/web/tasks.py) · [`task_service.py`](app/services/task_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-20)
 
-<!-- media:20-task-management -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/20-task-management.mp4"><img src="docs/media/thumbnails/20-task-management.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/20-task-management.mp4)
-<!-- /media:20-task-management -->
+</td>
+</tr>
+</table>
 
 <a name="demo-21"></a>
 
 ### 21 · Reminders
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:21-notifications -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/21-notifications.mp4"><img src="docs/media/cards/21-notifications.jpg" alt="Watch “Reminders”" width="120" height="120"></a>
+<!-- /media:21-notifications -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 Open a task from its reminder. Scheduled jobs enqueue notifications and the inbox links unread items back to their records.
 
 [`jobs.py`](app/scheduler/jobs.py) · [`notification_service.py`](app/services/notification_service.py) · [`tasks.py`](app/web/tasks.py) · [Script](docs/VIDEO_GUIDE.md#shot-21)
 
-<!-- media:21-notifications -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/21-notifications.mp4"><img src="docs/media/thumbnails/21-notifications.jpg" alt="Open or download video" width="240"></a>
-
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/21-notifications.mp4)
-<!-- /media:21-notifications -->
+</td>
+</tr>
+</table>
 
 <a name="demo-22"></a>
 
 ### 22 · Financial settings
 
+<table>
+<tr>
+<td align="center" width="140" valign="top">
+<!-- media:22-financial-settings -->
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/22-financial-settings.mp4"><img src="docs/media/cards/22-financial-settings.jpg" alt="Watch “Financial settings”" width="120" height="120"></a>
+<!-- /media:22-financial-settings -->
+<br><sub>Watch video</sub>
+</td>
+<td valign="top">
+
 An administrator changes a tariff. The next calculation selects the latest observed version effective for the billing month.
 
 [`settings.py`](app/web/settings.py) · [`terms.py`](app/services/terms.py) · [`test_payment_flow.py`](tests/test_payment_flow.py) · [Script](docs/VIDEO_GUIDE.md#shot-22)
 
-<!-- media:22-financial-settings -->
-<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/22-financial-settings.mp4"><img src="docs/media/thumbnails/22-financial-settings.jpg" alt="Open or download video" width="240"></a>
+</td>
+</tr>
+</table>
 
-[Open or download video](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/22-financial-settings.mp4)
-<!-- /media:22-financial-settings -->
 
 <a name="demo-23"></a>
 
@@ -449,24 +803,43 @@ Prepare Python 3.11, a disposable PostgreSQL 16 instance and `TEST_DATABASE_URL`
 
 ## Business Impact
 
-Scheduled billing automates monthly charges, payment allocation reduces manual processing, and review notices simplify reconciliation.
+The cabinet closes the month end to end: map and occupancy, leases, rent, electricity, penalties, payments, expenses, arrears, reconciliation, tasks and reminders. The estimate below covers every operating function.
 
 | Portfolio | Value | Operations | Value |
 | --- | --- | --- | --- |
 | Total floor area | 10,000+ m² | Users | 5 |
 | Units | 45+ | Financial transactions per month | 45+ |
-| Tenants | 30+ | Time saved | ≈ 10 h/month |
+| Tenants | 30+ | Time saved | ≈ 35 h/month |
 | Leases | 30+ | In operation since | August 2026 |
 
-**Estimated savings:** 45 financial transactions × 10 minutes of manual processing avoided + 30 leases × 5 minutes of monthly charge preparation avoided = 10 hours per month (approximately 120 hours per year). This is an assumption-based estimate, not measured working time.
+**Estimated savings:** the sum of function-level savings = 2,100 minutes = 35 hours per month (approximately 420 hours per year).
+
+| Function | Assumption | Time saved |
+| --- | --- | --- |
+| Scheduled rent charges | 30 leases × 8 min | 240 min |
+| Electricity from meter readings | 30 leases × 10 min | 300 min |
+| Penalties and overdue balances | 30 leases × 4 min | 120 min |
+| Payment allocation | 45 transactions × 8 min | 360 min |
+| Partial payments and overpayments | 15 cases × 6 min | 90 min |
+| Arrears and monthly report | 1 summary × 180 min | 180 min |
+| Meters, readings and checks | 45 units × 4 min | 180 min |
+| Expenses, including recurring ones | 12 entries × 5 min | 60 min |
+| Receipts without a lease | 8 entries × 5 min | 40 min |
+| Map, floor plans and occupancy | 20 lookups × 6 min | 120 min |
+| Lease terms and history | 30 leases × 3 min | 90 min |
+| Tasks and reminders | 20 tasks × 5 min | 100 min |
+| Adjustments and audit trail | 10 corrections × 8 min | 80 min |
+| Manual meter reconciliation | 5 cases × 12 min | 60 min |
+| Sign-in, permissions and version checks | 5 operators × 16 min | 80 min |
+| **Total** | **2,100 min** | **35 h/month** |
+
+This is an assumption-based estimate from the published portfolio scale, not measured working time.
 
 ## Author
 
-GitHub · [mitanemita](https://github.com/mitanemita)
-
-| Profile | Author details |
-| --- | --- |
-| Name | Dmitriy Dubrovskiy |
-| Professional focus | Project Manager · Data Engineer |
-| Commercial experience | 3+ years |
-| Contact | Telegram: [@dmitriydubr](https://t.me/dmitriydubr) |
+<p align="center">
+  <strong>Dmitriy Dubrovskiy</strong><br>
+  Project Manager · Data Engineer · 3+ years of commercial experience<br>
+  GitHub · <a href="https://github.com/mitanemita">mitanemita</a> ·
+  Telegram · <a href="https://t.me/dmitriydubr">@dmitriydubr</a>
+</p>
