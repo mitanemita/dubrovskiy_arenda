@@ -350,7 +350,7 @@ Assign a task, set a deadline and complete selected items. The service records c
 [`tasks.py`](app/web/tasks.py) · [`task_service.py`](app/services/task_service.py) · [Script](docs/VIDEO_GUIDE.md#shot-20)
 
 <!-- media:20-task-management -->
-*Cover publication pending.*
+<img src="docs/media/thumbnails/20-task-management.jpg" alt="Demonstration cover" width="240">
 
 <!-- /media:20-task-management -->
 

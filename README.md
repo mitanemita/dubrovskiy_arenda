@@ -126,7 +126,7 @@ sequenceDiagram
 
 ## Модули
 
-Подготовлена серия обложек для 21 видеодемонстрации; записи готовятся к публикации. Разделы 23–25 доступны ниже в текстовом виде. [Сценарии](docs/VIDEO_GUIDE.md) · [Чек-лист и все пути](docs/VIDEO_CHECKLIST.md)
+Подготовлены обложки для 21 видеодемонстрации; записи готовятся к публикации. Разделы 23–25 доступны ниже в текстовом виде. [Сценарии](docs/VIDEO_GUIDE.md) · [Чек-лист и все пути](docs/VIDEO_CHECKLIST.md)
 
 <details>
 <summary><strong>01–06 · Кабинет и договоры</strong></summary>
@@ -350,7 +350,7 @@ sequenceDiagram
 [`tasks.py`](app/web/tasks.py) · [`task_service.py`](app/services/task_service.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-20)
 
 <!-- media:20-task-management -->
-*Обложка ожидает публикации.*
+<img src="docs/media/thumbnails/20-task-management.jpg" alt="Обложка демонстрации" width="240">
 
 <!-- /media:20-task-management -->
 
