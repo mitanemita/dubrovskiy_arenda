@@ -37,8 +37,9 @@
 [`server.py`](app/web/server.py) · [`karta_service.py`](app/services/karta_service.py) · [`test_karta_report.py`](tests/test_karta_report.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-18)
 
 <!-- media:18-interactive-map -->
-<img src="docs/media/thumbnails/18-interactive-map.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/18-interactive-map.mp4"><img src="docs/media/thumbnails/18-interactive-map.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/18-interactive-map.mp4)
 <!-- /media:18-interactive-map -->
 
 <a name="demo-19"></a>
@@ -50,8 +51,9 @@
 [`technical.html`](app/karta/technical.html) · [`karta_service.py`](app/services/karta_service.py) · [`test_web_cabinet.py`](tests/test_web_cabinet.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-19)
 
 <!-- media:19-technical-floor-plans -->
-<img src="docs/media/thumbnails/19-technical-floor-plans.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/19-technical-floor-plans.mp4"><img src="docs/media/thumbnails/19-technical-floor-plans.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/19-technical-floor-plans.mp4)
 <!-- /media:19-technical-floor-plans -->
 
 ## Результаты
@@ -78,8 +80,9 @@
 [`server.py`](app/web/server.py) · [`report_service.py`](app/services/report_service.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-00)
 
 <!-- media:00-project-overview -->
-<img src="docs/media/thumbnails/00-project-overview.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/00-project-overview.mp4"><img src="docs/media/thumbnails/00-project-overview.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/00-project-overview.mp4)
 <!-- /media:00-project-overview -->
 
 ## Возможности
@@ -126,7 +129,7 @@ sequenceDiagram
 
 ## Модули
 
-Подготовлены обложки для 21 видеодемонстрации; записи готовятся к публикации. Разделы 23–25 доступны ниже в текстовом виде. [Сценарии](docs/VIDEO_GUIDE.md) · [Чек-лист и все пути](docs/VIDEO_CHECKLIST.md)
+21 видеодемонстрация доступна по кликабельным обложкам. Записи сделаны вертикально на телефоне, опубликованы как MP4. Разделы 23–25 доступны ниже в текстовом виде. [Сценарии](docs/VIDEO_GUIDE.md) · [Чек-лист и все пути](docs/VIDEO_CHECKLIST.md)
 
 <details>
 <summary><strong>01–06 · Кабинет и договоры</strong></summary>
@@ -140,8 +143,9 @@ sequenceDiagram
 [`runner.py`](app/bot/runner.py) · [`keys.py`](app/web/keys.py) · [`auth.py`](app/web/auth.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-01)
 
 <!-- media:01-authorization -->
-<img src="docs/media/thumbnails/01-authorization.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/01-authorization.mp4"><img src="docs/media/thumbnails/01-authorization.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/01-authorization.mp4)
 <!-- /media:01-authorization -->
 
 <a name="demo-02"></a>
@@ -153,8 +157,9 @@ sequenceDiagram
 [`server.py`](app/web/server.py) · [`directory_service.py`](app/services/directory_service.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-02)
 
 <!-- media:02-dashboard -->
-<img src="docs/media/thumbnails/02-dashboard.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/02-dashboard.mp4"><img src="docs/media/thumbnails/02-dashboard.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/02-dashboard.mp4)
 <!-- /media:02-dashboard -->
 
 <a name="demo-03"></a>
@@ -166,8 +171,9 @@ sequenceDiagram
 [`directory.py`](app/web/directory.py) · [`directory_service.py`](app/services/directory_service.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-03)
 
 <!-- media:03-premises -->
-<img src="docs/media/thumbnails/03-premises.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/03-premises.mp4"><img src="docs/media/thumbnails/03-premises.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/03-premises.mp4)
 <!-- /media:03-premises -->
 
 <a name="demo-04"></a>
@@ -179,8 +185,9 @@ sequenceDiagram
 [`directory.py`](app/web/directory.py) · [`directory_service.py`](app/services/directory_service.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-04)
 
 <!-- media:04-tenants -->
-<img src="docs/media/thumbnails/04-tenants.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/04-tenants.mp4"><img src="docs/media/thumbnails/04-tenants.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/04-tenants.mp4)
 <!-- /media:04-tenants -->
 
 <a name="demo-05"></a>
@@ -192,8 +199,9 @@ sequenceDiagram
 [`directory.py`](app/web/directory.py) · [`directory_service.py`](app/services/directory_service.py) · [`terms.py`](app/services/terms.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-05)
 
 <!-- media:05-lease-management -->
-<img src="docs/media/thumbnails/05-lease-management.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/05-lease-management.mp4"><img src="docs/media/thumbnails/05-lease-management.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/05-lease-management.mp4)
 <!-- /media:05-lease-management -->
 
 <a name="demo-06"></a>
@@ -205,8 +213,9 @@ sequenceDiagram
 [`directory_service.py`](app/services/directory_service.py) · [`directory.py`](app/web/directory.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-06)
 
 <!-- media:06-lease-lifecycle -->
-<img src="docs/media/thumbnails/06-lease-lifecycle.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/06-lease-lifecycle.mp4"><img src="docs/media/thumbnails/06-lease-lifecycle.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/06-lease-lifecycle.mp4)
 <!-- /media:06-lease-lifecycle -->
 
 </details>
@@ -223,8 +232,9 @@ sequenceDiagram
 [`payments.py`](app/web/payments.py) · [`payment_service.py`](app/services/payment_service.py) · [`allocation.py`](app/domain/allocation.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-08)
 
 <!-- media:08-payment-allocation -->
-<img src="docs/media/thumbnails/08-payment-allocation.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/08-payment-allocation.mp4"><img src="docs/media/thumbnails/08-payment-allocation.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/08-payment-allocation.mp4)
 <!-- /media:08-payment-allocation -->
 
 <a name="demo-09"></a>
@@ -236,8 +246,9 @@ sequenceDiagram
 [`payments.py`](app/web/payments.py) · [`payment_service.py`](app/services/payment_service.py) · [`report_service.py`](app/services/report_service.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-09)
 
 <!-- media:09-partial-payments -->
-<img src="docs/media/thumbnails/09-partial-payments.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/09-partial-payments.mp4"><img src="docs/media/thumbnails/09-partial-payments.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/09-partial-payments.mp4)
 <!-- /media:09-partial-payments -->
 
 <a name="demo-10"></a>
@@ -249,8 +260,9 @@ sequenceDiagram
 [`auth.py`](app/web/auth.py) · [`finance.py`](app/web/finance.py) · [`test_web_cabinet.py`](tests/test_web_cabinet.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-10)
 
 <!-- media:10-payment-idempotency -->
-<img src="docs/media/thumbnails/10-payment-idempotency.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/10-payment-idempotency.mp4"><img src="docs/media/thumbnails/10-payment-idempotency.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/10-payment-idempotency.mp4)
 <!-- /media:10-payment-idempotency -->
 
 <a name="demo-11"></a>
@@ -262,8 +274,9 @@ sequenceDiagram
 [`billing_service.py`](app/services/billing_service.py) · [`billing.py`](app/domain/billing.py) · [`finance.py`](app/web/finance.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-11)
 
 <!-- media:11-electricity -->
-<img src="docs/media/thumbnails/11-electricity.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/11-electricity.mp4"><img src="docs/media/thumbnails/11-electricity.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/11-electricity.mp4)
 <!-- /media:11-electricity -->
 
 <a name="demo-12"></a>
@@ -275,8 +288,9 @@ sequenceDiagram
 [`directory.py`](app/web/directory.py) · [`reading_service.py`](app/services/reading_service.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-12)
 
 <!-- media:12-meter-readings -->
-<img src="docs/media/thumbnails/12-meter-readings.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/12-meter-readings.mp4"><img src="docs/media/thumbnails/12-meter-readings.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/12-meter-readings.mp4)
 <!-- /media:12-meter-readings -->
 
 <a name="demo-13"></a>
@@ -288,8 +302,9 @@ sequenceDiagram
 [`billing_service.py`](app/services/billing_service.py) · [`terms.py`](app/services/terms.py) · [`test_payment_flow.py`](tests/test_payment_flow.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-13)
 
 <!-- media:13-electricity-review -->
-<img src="docs/media/thumbnails/13-electricity-review.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review.mp4"><img src="docs/media/thumbnails/13-electricity-review.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review.mp4) · [Дополнительная запись сверки](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/13-electricity-review-extra.mp4)
 <!-- /media:13-electricity-review -->
 
 </details>
@@ -306,8 +321,9 @@ sequenceDiagram
 [`expense_service.py`](app/services/expense_service.py) · [`finance.py`](app/web/finance.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-14)
 
 <!-- media:14-expenses -->
-<img src="docs/media/thumbnails/14-expenses.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/14-expenses.mp4"><img src="docs/media/thumbnails/14-expenses.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/14-expenses.mp4)
 <!-- /media:14-expenses -->
 
 <a name="demo-15"></a>
@@ -319,8 +335,9 @@ sequenceDiagram
 [`finance.py`](app/web/finance.py) · [`report_service.py`](app/services/report_service.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-15)
 
 <!-- media:15-standalone-receipts -->
-<img src="docs/media/thumbnails/15-standalone-receipts.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/15-standalone-receipts.mp4"><img src="docs/media/thumbnails/15-standalone-receipts.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/15-standalone-receipts.mp4)
 <!-- /media:15-standalone-receipts -->
 
 <a name="demo-16"></a>
@@ -332,8 +349,9 @@ sequenceDiagram
 [`payments.py`](app/web/payments.py) · [`adjustment_service.py`](app/services/adjustment_service.py) · [`test_expenses_adjustments.py`](tests/test_expenses_adjustments.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-16)
 
 <!-- media:16-financial-adjustments -->
-<img src="docs/media/thumbnails/16-financial-adjustments.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/16-financial-adjustments.mp4"><img src="docs/media/thumbnails/16-financial-adjustments.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/16-financial-adjustments.mp4)
 <!-- /media:16-financial-adjustments -->
 
 </details>
@@ -350,8 +368,9 @@ sequenceDiagram
 [`tasks.py`](app/web/tasks.py) · [`task_service.py`](app/services/task_service.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-20)
 
 <!-- media:20-task-management -->
-<img src="docs/media/thumbnails/20-task-management.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/20-task-management.mp4"><img src="docs/media/thumbnails/20-task-management.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/20-task-management.mp4)
 <!-- /media:20-task-management -->
 
 <a name="demo-21"></a>
@@ -363,8 +382,9 @@ sequenceDiagram
 [`jobs.py`](app/scheduler/jobs.py) · [`notification_service.py`](app/services/notification_service.py) · [`tasks.py`](app/web/tasks.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-21)
 
 <!-- media:21-notifications -->
-<img src="docs/media/thumbnails/21-notifications.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/21-notifications.mp4"><img src="docs/media/thumbnails/21-notifications.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/21-notifications.mp4)
 <!-- /media:21-notifications -->
 
 <a name="demo-22"></a>
@@ -376,8 +396,9 @@ sequenceDiagram
 [`settings.py`](app/web/settings.py) · [`terms.py`](app/services/terms.py) · [`test_payment_flow.py`](tests/test_payment_flow.py) · [Сценарий](docs/VIDEO_GUIDE.md#shot-22)
 
 <!-- media:22-financial-settings -->
-<img src="docs/media/thumbnails/22-financial-settings.jpg" alt="Обложка демонстрации" width="240">
+<a href="https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/22-financial-settings.mp4"><img src="docs/media/thumbnails/22-financial-settings.jpg" alt="Открыть или скачать видео" width="240"></a>
 
+[Открыть или скачать видео](https://github.com/mitanemita/dubrovskiy_arenda/releases/download/demo-videos-2026-12-20/22-financial-settings.mp4)
 <!-- /media:22-financial-settings -->
 
 <a name="demo-23"></a>
