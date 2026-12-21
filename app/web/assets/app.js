@@ -13,6 +13,16 @@ window.addEventListener('beforeinstallprompt', event => {
 });
 window.addEventListener('appinstalled', () => { install.hidden = true; });
 
+// Only a deliberate filter action links directly to a directory section.
+window.addEventListener('pageshow', event => {
+    if (event.persisted) {
+        document.querySelectorAll('details[open]').forEach(panel => { panel.open = false; });
+    } else if (location.hash.startsWith('#directory-section-')) {
+        const section = document.getElementById(location.hash.slice(1));
+        if (section?.matches('details.panel')) section.open = true;
+    }
+});
+
 const navLinks = [...document.querySelectorAll('.sidebar nav a')];
 const active = navLinks
     .filter(link => link.pathname === '/app/' ? location.pathname === '/app/' :

@@ -49,7 +49,6 @@ def page(title: str, body: str, *, signed_in: bool = False, status: int = 200) -
     sidebar = (f'<aside class="sidebar">{brand}<nav aria-label="Разделы">{nav}</nav>{more}'
                f'<div class="desktop-logout">{logout}</div></aside>'
                if signed_in else f'<header class="public-header">{brand}</header>')
-    install_open = "" if signed_in else "open"
     return web.Response(status=status, content_type="text/html", text=f"""<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{e(title)} · Дубровский Аренда</title><meta name="theme-color" content="#153a32">
@@ -57,7 +56,7 @@ def page(title: str, body: str, *, signed_in: bool = False, status: int = 200) -
 <link rel="stylesheet" href="/app/assets/app.css"><script defer src="/app/assets/app.js"></script></head>
 <body class="{'workspace' if signed_in else 'public'}">{sidebar}
 <main id="main-content"><div id="action-feedback" role="status" hidden></div>{body}
-<details class="install" id="install" {install_open}><summary>Добавить на главный экран</summary>
+<details class="install" id="install"><summary>Добавить на главный экран</summary>
 <div class="install-grid"><p><strong>iPhone и iPad</strong><br>В Safari нажмите «Поделиться», затем «На экран Домой» и «Добавить».</p>
 <p><strong>Android</strong><br>Откройте меню Chrome и выберите «Добавить на главный экран» или «Установить приложение».</p>
 <p><strong>Компьютер</strong><br>В Chrome или Edge нажмите значок установки в адресной строке, если он доступен.</p></div>
