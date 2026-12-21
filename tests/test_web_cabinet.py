@@ -1098,6 +1098,17 @@ async def test_bank_reference_race(operator_cabinet, postgres_engine):
         assert len((await db.scalars(select(FinanceSubmission))).all()) == 1
 
 
+async def test_sections_start_collapsed(operator_cabinet):
+    client, *_ = operator_cabinet
+    for path in ("/app/finance", "/app/directory", "/app/directory?occupancy=free",
+                 "/app/directory?month=2024-02", "/app/tasks", "/app/finance/contracts"):
+        response = await client.get(path)
+        assert response.status == 200 and response.url.path == path.split("?")[0]
+        html = await response.text()
+        assert "<details" in html
+        assert not re.search(r"<details\b[^>]*\sopen(?=[\s=>])", html, re.I), path
+
+
 async def test_history_filters_by_month_and_keeps_period_in_card(operator_cabinet):
     client, db, owner, other = operator_cabinet
 
@@ -1127,7 +1138,8 @@ async def test_history_filters_by_month_and_keeps_period_in_card(operator_cabine
     feb_html = await (await client.get("/app/directory?month=2024-02&occupancy=free")).text()
     assert jan_key in jan_html and feb_key not in jan_html
     assert feb_key in feb_html and jan_key not in feb_html and "H-FOREIGN" not in feb_html
-    assert 'id="directory-section-lease-history" open' in feb_html
+    assert 'id="directory-section-lease-history">' in feb_html
+    assert '#directory-section-premises"' in feb_html
     assert 'name="occupancy" value="free"' in feb_html and "Все месяцы" in feb_html
     assert 'name="month" value="2024-02"' in feb_html and "Срок оплаты 29.02.2024" in feb_html
     card = f"/app/directory/leases/{feb.id}?month=2024-02"

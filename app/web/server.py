@@ -117,7 +117,7 @@ async def finance(request):
         ("Электричество", ("Помещение", "Показания", "Расход", "Начислено", "Оплачено"),
          ((x["premises"], "Есть" if x["has_reading"] else "Нет", x["consumption"], x["charged"], x["paid"]) for x in electricity)),
     ]
-    blocks = "".join(f'<details class="panel" open><summary>{title}</summary>{table(head, rows)}</details>'
+    blocks = "".join(f'<details class="panel"><summary>{title}</summary>{table(head, rows)}</details>'
                      for title, head, rows in reports)
     reviews = await db.scalars(select(Notification).where(
         Notification.landlord_id == landlord, Notification.type == "finance_review",
@@ -212,16 +212,14 @@ async def directory(request):
 <button class="secondary">Показать</button>{reset}</form>"""
         if kind == "premises":
             filters = '<nav class="tabs" aria-label="Занятость помещений">' + "".join(
-                f'<a href="?occupancy={key}{month_query}" {"aria-current=page" if key == occupancy else ""}>{name}</a>'
+                f'<a href="?occupancy={key}{month_query}#directory-section-premises" {"aria-current=page" if key == occupancy else ""}>{name}</a>'
                 for key, name in (("all", "Все"), ("free", "Свободные"), ("occupied", "Занятые"))
             ) + '</nav>'
         count = len(rows)
         add = "" if kind == "lease-history" else card(f"/app/directory/{kind}/new", f"{kind}-new", "Добавить")
-        expanded = "month" in request.query if kind == "lease-history" else (kind == "premises" or count < 10)
-        opened = " open" if expanded else ""
         empty = (f"За {period:%m.%Y} завершённых договоров нет."
                  if period and kind == "lease-history" else "Записей пока нет.")
-        blocks.append(f'<details class="panel" id="directory-section-{kind}"{opened}>'
+        blocks.append(f'<details class="panel" id="directory-section-{kind}">'
                       f'<summary>{title} · {count}</summary>{filters}{add}'
                       f'{items or f"<p>{empty}</p>"}</details>')
     owner = card("/app/directory/landlord/new", "owner", "Реквизиты арендодателя")
